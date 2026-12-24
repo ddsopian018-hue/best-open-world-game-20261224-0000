@@ -1,18 +1,28 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Emberfall Vale — 12 Landmarks, 8 Quests, 40 Ember Shards, 1 Sky-Skiff</title>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emberfall Atlas — Seeded Canvas Open World: 5 Biomes, 12 Landmarks, 7 Quests, Skiff Travel, Day Cycle, Minimap</title>
 <style>
-  html,body{margin:0;padding:0;background:#10131f;height:100%;overflow:hidden;
-    font-family:Georgia,'Times New Roman',serif;color:#f3e9d2}
-  #wrap{position:fixed;inset:0;background:#10131f}
-  canvas{display:block;width:100vw;height:100vh}
-</style>
-</head>
-<body>
-<div id="wrap"><canvas id="game" width="1280" height="720"></canvas></div>
-<script type="module" src="src/main.js"></script>
-</body>
-</html>
+html,body{margin:0;height:100%;background:#10151d;overflow:hidden;font-family:Georgia,serif;color:#f3e9d2}
+#wrap{position:relative;width:100vw;height:100vh}canvas{display:block;width:100%;height:100%}
+.panel{position:absolute;background:rgba(16,20,28,.82);border:1px solid #c9a45c;border-radius:10px;padding:10px 12px;box-shadow:0 4px 24px rgba(0,0,0,.5)}
+#hud{left:14px;top:14px;min-width:230px}#hud h1{font-size:20px;margin:0 0 4px;color:#ffd98a;letter-spacing:.5px}
+.bar{height:9px;background:#2a2f3a;border-radius:5px;margin:4px 0;overflow:hidden}.bar i{display:block;height:100%}
+#quest{right:14px;top:14px;width:265px}#quest h2{font-size:15px;margin:0;color:#ffd98a}#quest p{margin:5px 0;font-size:13px;line-height:1.35}
+#help{left:14px;bottom:14px;font-size:12.5px;line-height:1.5}#toast{left:50%;bottom:84px;transform:translateX(-50%);font-size:16px;color:#ffe9b0;display:none;text-align:center}
+#title{inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 35%,rgba(20,30,45,.25),rgba(5,8,14,.78));position:absolute;z-index:5}
+#title .card{text-align:center;max-width:760px;padding:28px 36px}#title h1{font-size:54px;margin:0;color:#ffd98a;text-shadow:0 3px 18px #000}
+#title p{font-size:16px;line-height:1.55}button{background:#c9a45c;border:0;border-radius:8px;padding:12px 30px;font:700 17px Georgia;cursor:pointer;color:#201708}
+small{color:#cdbf9f}
+</style></head><body><div id="wrap">
+<canvas id="cv" width="1280" height="720"></canvas>
+<div class="panel" id="hud"><h1>Emberfall Atlas</h1><div id="stats"></div>
+<div class="bar"><i id="hp" style="background:#d95f4b"></i></div><div class="bar"><i id="st" style="background:#7fc96b"></i></div>
+<div id="inv" style="font-size:13px"></div></div>
+<div class="panel" id="quest"><h2>Quest Log</h2><div id="qbody"></div></div>
+<div class="panel" id="help">WASD / arrows move · Shift sprint · <b>V</b> mount skiff · <b>E</b> talk / interact<br>Space or click: lantern strike · <b>M</b> atlas map · <b>P</b> pause · follow the gold route</div>
+<div class="panel" id="toast"></div>
+<div id="title"><div class="card panel"><h1>EMBERFALL ATLAS</h1>
+<p>Cross a living open world on foot or by wind-skiff: pine forest, sun desert, snow crown, reed coast and ember plains. Visit <b>12 named landmarks</b>, aid <b>7 quest-givers</b>, gather <b>40 star-shards</b>, brave wolves and weather through a full day cycle, and relight the Sky Beacon.</p>
+<p><small>Keyboard + mouse · minimap &amp; full atlas (M) · route markers · NPCs, enemies, collectibles</small></p>
+<button id="start">Begin the Crossing</button></div></div>
+</div><script type="module" src="src/main.js"></script></body></html>

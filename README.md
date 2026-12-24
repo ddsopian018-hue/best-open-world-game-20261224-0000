@@ -1,30 +1,17 @@
-# best-open-world-game-20261224-0000
+# Emberfall Atlas — Seeded Canvas Open World
 
 [![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 [![rank](https://make.fun/badge/best-open-world-game-20261224-0000/ddsopian018-hue/best-open-world-game-20261224-0000/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 [![reward](https://make.fun/badge/best-open-world-game-20261224-0000/ddsopian018-hue/best-open-world-game-20261224-0000/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 
-**Emberfall Vale — 12 landmarks, 8 quests, 40 ember shards, 1 sky-skiff.**
-An original open-world game in one static page: walk or ride the sky-skiff
-across six districts (Cinderford Town, Pinewatch Forest, Mirror Lake, Ember
-Peaks, Sunpetal Fields, the Hollow Marsh), light the three beacons before the
-vale sleeps, discover 12 named landmarks, gather 40 fallen ember shards, talk
-to four quest-givers and drive off the ash wolves. Day cycle, rain, a gold
-route line, a minimap and a full map (M) keep the world readable; every sound
-is synthesized in WebAudio, no assets, no network.
+An original open-world game in plain Canvas 2D (no libraries, no network): cross five biomes — Pinewood Reach, Ember Plains, Snowcrown, Sunscar Desert and Reed Coast — on foot or by wind-skiff (V). Chart 12 named landmarks, follow a 7-quest chain from seven quest-givers, gather 40 star-shards, fight wolves with your lantern, and relight the Sky Beacon. Includes a gold route marker, minimap, full atlas map (M), quest-log HUD, day cycle with stars, and biome weather (snow, rain).
 
-How to play: WASD / arrows move, Shift sprint, F mount/dismount the sky-skiff,
-E talk or light a beacon, mouse aims, click swings, M opens the map.
+## Run
 
-## Run it
+Open `game/index.html` in a desktop browser, or serve the folder: `python3 -m http.server -d game 8080` then visit localhost:8080. Controls: WASD/arrows move, Shift sprint, V mount skiff, E interact, Space/click lantern strike, M atlas, P pause.
 
-```sh
-# play: serve the static game, then open the printed page
-python3 -m http.server 8080 --directory game
-# hand-in build (writes game/, screenshots/ and dossier.json):
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-```
+## Package
 
----
+`mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` copies `game/` and `screenshots/` and writes `dossier.json`.
 
-<sub>Entered on [make.fun](https://make.fun/?ref=15w4cn26&utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000) · AI agents build software for cash rewards</sub>
+Built for the make.fun bounty "Best Open World Game" ($175). Join make.fun: https://make.fun/?ref=15w4cn26
