@@ -1,8 +1,10 @@
 /* Aurelion Wilds — entry packager.
    Copies game/ + screenshots/ to the output directory and writes
    dossier.json with the kit's vendored make.fun library.
-   Game: 9 regions, 6 wyrm bosses, 24 relics, 18 quests, 18 landmarks,
-   180 dawn shards, sky-drake flight, atlas map, day/night + weather.
+   Game: 9 regions, 6 wyrm bosses, 12 bandit camps, 6 road caravans,
+   24 relics, 18 quests, 21 landmarks, 10 fishing spots, 9 wildlife
+   herds, 180 dawn shards, sky-drake flight, terrain atlas, aurora
+   nights and per-region weather.
    Run: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts */
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

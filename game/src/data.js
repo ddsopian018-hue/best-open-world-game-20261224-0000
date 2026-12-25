@@ -1,5 +1,6 @@
-/* Aurelion Wilds — world data: 9 regions, 18 landmarks, 6 wyrm bosses,
-   24 relics, 18 quests, 12 wardens. One clear job: name the world. */
+/* Aurelion Wilds — world data: 9 regions, 21 landmarks, 6 wyrm bosses,
+   24 relics, 18 quests, 12 wardens, 12 bandit camps, 6 merchant
+   caravans, 10 fishing spots, 9 wildlife herds. One job: name the world. */
 
 export const WORLD = { w: 6400, h: 4800 };
 
@@ -34,6 +35,55 @@ export const LANDMARKS = [
   { name: 'Rosewood Beacon',       kind: 'beacon',   x: 3200, y: 3950, region: 'rosewood' },
   { name: 'Festival Green',        kind: 'village',  x: 2650, y: 4450, region: 'rosewood' },
   { name: 'Obsidian Gate',         kind: 'gate',     x: 5350, y: 4000, region: 'obsidian' },
+  { name: 'Sunken Colossus',       kind: 'colossus', x: 1500, y: 2540, region: 'reedmere' },
+  { name: 'Ember Colossus',        kind: 'colossus', x: 5880, y: 1180, region: 'cinder' },
+  { name: 'Sky-Spire of Frostmere',kind: 'spire',    x: 640,  y: 460,  region: 'frostmere' },
+];
+
+/* 12 bandit camps: tents, a campfire, a banner and 3 bandits each.
+   Clear a camp to loot its chest; the atlas and counters track them. */
+export const CAMPS = [
+  { name: 'Bramble Camp',    x: 3780, y: 2380 }, { name: 'Thornwatch Camp', x: 3750, y: 1050 },
+  { name: 'Whitefang Camp',  x: 1500, y: 480 },  { name: 'Ashpit Camp',     x: 5050, y: 1050 },
+  { name: 'Reedknife Camp',  x: 650,  y: 2750 }, { name: 'Duneshade Camp',  x: 5650, y: 2750 },
+  { name: 'Fenlight Camp',   x: 650,  y: 3750 }, { name: 'Rosebriar Camp',  x: 3650, y: 4350 },
+  { name: 'Nightglass Camp', x: 5850, y: 4450 }, { name: 'Riverbend Camp',  x: 2350, y: 2250 },
+  { name: 'Hollowroot Camp', x: 2750, y: 520 },  { name: 'Sunscar Camp',    x: 4900, y: 2050 },
+];
+
+/* 6 merchant caravans that actually travel the roads (road = index into
+   ROADS in render-world.js, t = 0..1 along it). Talk to one to trade. */
+export const CARAVANS = [
+  { name: 'Mira the Chandler', road: 0, t: 0.18, dir: 1,  hue: 18 },
+  { name: 'Old Fenwick',       road: 1, t: 0.55, dir: -1, hue: 140 },
+  { name: 'Sister Alba',       road: 2, t: 0.3,  dir: 1,  hue: 265 },
+  { name: 'Pell the Saltman',  road: 6, t: 0.62, dir: -1, hue: 200 },
+  { name: 'Widow Sorrel',      road: 4, t: 0.45, dir: 1,  hue: 330 },
+  { name: 'Tomas Reed',        road: 8, t: 0.25, dir: 1,  hue: 45 },
+];
+
+/* 10 fishing spots: docks and banks where E starts the timing cast. */
+export const FISHING_SPOTS = [
+  { name: 'Heartland Bank',   x: 2980, y: 2320 }, { name: 'Reedmere Dock',    x: 1180, y: 2420 },
+  { name: 'Icefall Hole',     x: 700,  y: 1020 }, { name: 'Oasis Shore',      x: 4550, y: 2820 },
+  { name: 'Rosewood Pier',    x: 3550, y: 4180 }, { name: 'Obsidian Deep',    x: 5300, y: 4280 },
+  { name: 'Verdant Ford',     x: 2820, y: 760 },  { name: 'Murkfen Pool',     x: 1300, y: 3650 },
+  { name: 'Lava Pool',        x: 4950, y: 620 },  { name: 'Coast Rocks',      x: 420,  y: 2050 },
+];
+export const FISH = [
+  { name: 'Dawn Trout', heal: 26, xp: 14 }, { name: 'Silver Perch', heal: 20, xp: 10 },
+  { name: 'Golden Koi', heal: 45, xp: 34 },  { name: 'Ember Eel', heal: 32, xp: 22 },
+  { name: 'Mooncatfish', heal: 38, xp: 26 }, { name: 'Reed Pike', heal: 24, xp: 12 },
+];
+
+/* 9 wildlife herds, one per region: stags, oryx, ash-goats that graze
+   and scatter when you charge through them. */
+export const HERDS = [
+  { kind: 'Stag',     x: 2620, y: 2280 }, { kind: 'Stag',     x: 2950, y: 900 },
+  { kind: 'Snow Stag',x: 800,  y: 1350 }, { kind: 'Ash-Goat', x: 4900, y: 450 },
+  { kind: 'Marsh Deer',x: 700, y: 2150 }, { kind: 'Oryx',     x: 5000, y: 2550 },
+  { kind: 'Fen Deer', x: 800,  y: 4250 }, { kind: 'Rose Stag',x: 3000, y: 4050 },
+  { kind: 'Night Stag',x: 5000, y: 3650 },
 ];
 
 export const BOSSES = [
@@ -94,6 +144,7 @@ export const FOE_KINDS = {
   dunescarab:   { hp: 110, dmg: 13, speed: 110, color: '#a87c2f', accent: '#fff3c4', scale: 1.1, label: 'Dune Scarab' },
   fenwraith:    { hp: 90,  dmg: 16, speed: 135, color: '#4a5d8a', accent: '#b6ff9e', scale: 1.0, label: 'Fen Wraith' },
   tidewraith:   { hp: 120, dmg: 18, speed: 145, color: '#2c3550', accent: '#9be7ff', scale: 1.1, label: 'Tide Wraith' },
+  bandit:       { hp: 95,  dmg: 13, speed: 158, color: '#6b4a2f', accent: '#e2483d', scale: 1.02, label: 'Bandit' },
 };
 
 export const REGION_TAGLINES = {

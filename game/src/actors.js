@@ -1,6 +1,10 @@
-/* Aurelion Wilds — actors: the Warden, sky-drake, 8 foe kinds, 6 wyrm
-   bosses with telegraphed attacks, wardens (NPCs), shards and relics. */
-import { WORLD, REGIONS, BOSSES, RELIC_NAMES, WARDENS, FOE_KINDS, seeded } from './data.js';
+/* Aurelion Wilds — actors: the Warden, sky-drake, 9 foe kinds, 6 wyrm
+   bosses with telegraphed attacks, wardens, 12 bandit camps, 6 road
+   caravans, 9 wildlife herds and bird flocks: a world that moves. */
+import {
+  WORLD, REGIONS, BOSSES, RELIC_NAMES, WARDENS, FOE_KINDS,
+  CAMPS, CARAVANS, HERDS, seeded,
+} from './data.js';
 
 export function makePlayer() {
   return {
@@ -56,7 +60,115 @@ export function makeWorldState() {
   }
 
   const wardens = WARDENS.map(w => ({ ...w, bob: rnd() * 6.28, hue: Math.floor(rnd() * 360) }));
-  return { foes, bosses, relics, shards, wardens, particles: [], floaters: [], projectiles: [] };
+
+  /* 12 bandit camps, 3 bandits each (36 more foes, 180 in all).
+     Camp bandits never respawn: a cleared camp stays cleared. */
+  const camps = CAMPS.map((cp, i) => ({ ...cp, idx: i, cleared: false, looted: false }));
+  const bk = FOE_KINDS.bandit;
+  for (const cp of camps) {
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + cp.idx, bx = cp.x + Math.cos(a) * 95, by = cp.y + Math.sin(a) * 70;
+      foes.push({
+        kind: 'bandit', label: bk.label, camp: cp.idx, x: bx, y: by,
+        hp: bk.hp, maxHp: bk.hp, dmg: bk.dmg, speed: bk.speed,
+        color: bk.color, accent: bk.accent, scale: bk.scale,
+        face: a + 1.57, state: 'idle', t: rnd() * 3,
+        windup: 0, flash: 0, homeX: bx, homeY: by, alive: true,
+      });
+    }
+  }
+
+  const caravans = CARAVANS.map(cv => ({
+    ...cv, x: 0, y: 0, face: 0, pause: 0, tradeCd: 0, wheel: 0,
+  }));
+
+  const herds = HERDS.map(h => ({
+    ...h, flee: 0,
+    animals: Array.from({ length: 7 }, (_, i) => ({
+      ox: (rnd() - 0.5) * 300, oy: (rnd() - 0.5) * 190,
+      face: rnd() * 6.28, graze: rnd() * 6.28, scale: 0.85 + rnd() * 0.35,
+      stag: i < 2,
+    })),
+  }));
+
+  const flocks = [
+    { x: 2700, y: 2100, vx: 62, vy: -18, n: 9 },
+    { x: 1400, y: 2300, vx: 48, vy: 26, n: 7 },
+    { x: 4600, y: 2600, vx: -55, vy: -22, n: 11 },
+  ];
+  return {
+    foes, bosses, relics, shards, wardens, camps, caravans, herds, flocks,
+    particles: [], floaters: [], projectiles: [], fishJumps: [],
+  };
+}
+
+/* Caravans travel the road polylines by arc length, pausing at each
+   end of the route before turning around: traffic on every road. */
+const roadLengths = new Map();
+function roadPoint(road, t) {
+  let seg = roadLengths.get(road);
+  if (!seg) {
+    seg = [0];
+    for (let i = 1; i < road.length; i++) {
+      seg.push(seg[i - 1] + Math.hypot(road[i][0] - road[i - 1][0], road[i][1] - road[i - 1][1]));
+    }
+    roadLengths.set(road, seg);
+  }
+  const total = seg[seg.length - 1], want = Math.max(0, Math.min(1, t)) * total;
+  let i = 1;
+  while (i < seg.length - 1 && seg[i] < want) i++;
+  const f = (want - seg[i - 1]) / Math.max(1, seg[i] - seg[i - 1]);
+  const x = road[i - 1][0] + (road[i][0] - road[i - 1][0]) * f;
+  const y = road[i - 1][1] + (road[i][1] - road[i - 1][1]) * f;
+  return { x, y, face: Math.atan2(road[i][1] - road[i - 1][1], road[i][0] - road[i - 1][0]), total };
+}
+
+export function stepCaravan(G, cv, dt) {
+  const road = G.roads[cv.road];
+  cv.tradeCd = Math.max(0, cv.tradeCd - dt);
+  if (cv.pause > 0) {
+    cv.pause -= dt;
+  } else {
+    const here = roadPoint(road, cv.t);
+    cv.t += cv.dir * (74 * dt) / here.total;
+    cv.wheel += dt * 3.4;
+    if (cv.t >= 1) { cv.t = 1; cv.dir = -1; cv.pause = 7; }
+    if (cv.t <= 0) { cv.t = 0; cv.dir = 1; cv.pause = 7; }
+  }
+  const p = roadPoint(road, cv.t);
+  cv.x = p.x; cv.y = p.y;
+  cv.face = cv.dir > 0 ? p.face : p.face + Math.PI;
+}
+
+export function stepHerd(G, herd, dt) {
+  const p = G.player;
+  const d = Math.hypot(p.x - herd.x, p.y - herd.y);
+  herd.flee = Math.max(0, herd.flee - dt);
+  if (d < 300 && (p.mounted || p.moving)) herd.flee = 1.6;
+  for (const a of herd.animals) {
+    a.graze += dt;
+    if (herd.flee > 0) {
+      const away = Math.atan2(herd.y + a.oy - p.y, herd.x + a.ox - p.x);
+      a.face = away;
+      a.ox += Math.cos(away) * 215 * dt;
+      a.oy += Math.sin(away) * 215 * dt;
+      a.ox = Math.max(-460, Math.min(460, a.ox));
+      a.oy = Math.max(-330, Math.min(330, a.oy));
+    } else if (Math.sin(a.graze * 0.31) > 0.86) {
+      a.face += dt * 0.7;
+      a.ox += Math.cos(a.face) * 16 * dt;
+      a.oy += Math.sin(a.face) * 16 * dt;
+    }
+  }
+}
+
+export function stepFlock(flock, dt) {
+  flock.x += flock.vx * dt;
+  flock.y += flock.vy * dt + Math.sin(flock.x * 0.004) * 14 * dt;
+  if (flock.x < -200) flock.x = WORLD.w + 200;
+  if (flock.x > WORLD.w + 200) flock.x = -200;
+  if (flock.y < 120) flock.vy = Math.abs(flock.vy);
+  if (flock.y > WORLD.h - 120) flock.vy = -Math.abs(flock.vy);
 }
 
 export function spawnParticles(G, x, y, n, color, speed, life, size, grav) {

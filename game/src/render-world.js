@@ -1,6 +1,7 @@
-/* Aurelion Wilds — world renderer: 9 painted regions, roads, river and
-   lakes, 18 tall landmarks, forests, the Warden, drake, foes and wyrms. */
-import { WORLD, REGIONS, LANDMARKS, hash2 } from './data.js';
+/* Aurelion Wilds — world renderer: 9 painted regions with their own
+   ground motifs, roads, river and lakes, 21 tall landmarks, volcano
+   and snow peaks, camps, caravans, herds, the Warden, drake and wyrms. */
+import { WORLD, REGIONS, LANDMARKS, FISHING_SPOTS, hash2 } from './data.js';
 
 export const ROADS = [
   [[2850, 2500], [3200, 2320], [3300, 2050], [3560, 1930]],
@@ -50,7 +51,9 @@ export function drawTerrain(c, cam, view, t) {
       for (let i = 0; i < 4; i++) { const tx = px + i * 7 - 10; c.moveTo(tx, py); c.lineTo(tx + 3, py - 11 - h * 8); }
       c.stroke();
     }
+    drawRegionMotif(c, region.id, px, py, h, gx, gy, t);
   }
+  drawHorizonLandmarks(c, cam, view, t);
   /* river + lakes */
   c.lineCap = 'round'; c.lineJoin = 'round';
   c.strokeStyle = '#3d7ea6'; c.lineWidth = 74; c.beginPath();
@@ -88,6 +91,130 @@ export function drawTerrain(c, cam, view, t) {
   c.setLineDash([]);
 }
 
+/* Each region paints its own ground motif so terrain reads at a
+   glance: wheat rows, reeds, dune ridges, lava cracks, crystals. */
+function drawRegionMotif(c, id, px, py, h, gx, gy, t) {
+  if (id === 'heartland' && h > 0.6) { /* wheat field patch */
+    c.fillStyle = 'rgba(232,196,106,0.34)';
+    roundRect(c, px - 52, py - 26, 104, 52, 10); c.fill();
+    c.strokeStyle = 'rgba(170,128,44,0.45)'; c.lineWidth = 2.4; c.beginPath();
+    for (let i = 0; i < 6; i++) { c.moveTo(px - 46, py - 18 + i * 8); c.lineTo(px + 46, py - 22 + i * 8); }
+    c.stroke();
+  } else if ((id === 'reedmere' || id === 'murkfen') && h > 0.4) { /* reed beds */
+    c.strokeStyle = id === 'murkfen' ? 'rgba(120,160,110,0.8)' : 'rgba(46,110,84,0.8)';
+    c.lineWidth = 2.6; c.beginPath();
+    for (let i = 0; i < 7; i++) {
+      const rx = px - 30 + i * 10, sway = Math.sin(t * 1.8 + gx + i) * 3;
+      c.moveTo(rx, py + 12); c.quadraticCurveTo(rx + sway, py - 12, rx + sway * 1.6, py - 30 - h * 16);
+    }
+    c.stroke();
+    if (id === 'murkfen') { /* glow mushrooms */
+      c.fillStyle = 'rgba(182,255,158,0.9)';
+      for (let i = 0; i < 4; i++) circle(c, px + (hash2(gx + i, gy) - 0.5) * 70, py + (hash2(gx, gy + i) - 0.5) * 36, 3.4);
+    }
+  } else if (id === 'sunscar' && h > 0.35) { /* dune ridges */
+    c.strokeStyle = 'rgba(255,243,196,0.75)'; c.lineWidth = 4; c.beginPath();
+    c.arc(px, py + 34, 56, Math.PI * 1.12, Math.PI * 1.88); c.stroke();
+    c.strokeStyle = 'rgba(180,132,58,0.55)'; c.lineWidth = 3; c.beginPath();
+    c.arc(px + 8, py + 44, 62, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+  } else if (id === 'cinder' && h > 0.42) { /* glowing lava cracks */
+    const pulse = 0.65 + Math.sin(t * 2.4 + gx * 3 + gy) * 0.35;
+    c.strokeStyle = 'rgba(255,' + Math.round(110 + pulse * 60) + ',40,' + (0.55 + pulse * 0.4) + ')';
+    c.lineWidth = 3.2; c.beginPath();
+    let cx = px - 44, cy = py;
+    c.moveTo(cx, cy);
+    for (let i = 0; i < 4; i++) { cx += 22; cy += (hash2(gx + i, gy * 2) - 0.5) * 30; c.lineTo(cx, cy); }
+    c.stroke();
+    c.fillStyle = 'rgba(255,170,80,' + pulse * 0.5 + ')'; ellipse(c, px, py, 30, 9);
+  } else if (id === 'obsidian' && h > 0.48) { /* crystal shards */
+    for (let i = 0; i < 3; i++) {
+      const cx = px - 24 + i * 24, s = 0.7 + hash2(gx, gy + i) * 0.8;
+      c.fillStyle = i % 2 ? '#7a5cff' : '#9be7ff';
+      poly(c, [[cx - 8 * s, py + 8], [cx, py - 34 * s], [cx + 8 * s, py + 8]]);
+      c.fillStyle = 'rgba(255,255,255,0.55)';
+      poly(c, [[cx, py - 34 * s], [cx + 8 * s, py + 8], [cx + 1, py + 8]]);
+    }
+  } else if (id === 'frostmere' && h > 0.45) { /* ice cracks + drifts */
+    c.strokeStyle = 'rgba(127,178,217,0.8)'; c.lineWidth = 2.4; c.beginPath();
+    c.moveTo(px - 40, py); c.lineTo(px - 8, py - 10); c.lineTo(px + 18, py + 4); c.lineTo(px + 44, py - 8);
+    c.moveTo(px - 8, py - 10); c.lineTo(px + 2, py - 28);
+    c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.65)'; ellipse(c, px + 16, py + 14, 38, 11);
+  } else if (id === 'rosewood' && h > 0.42) { /* rose hedges */
+    c.fillStyle = '#4f7a3a';
+    for (let i = 0; i < 4; i++) circle(c, px - 36 + i * 24, py, 15);
+    c.fillStyle = '#ff8fb8';
+    for (let i = 0; i < 9; i++) circle(c, px - 42 + hash2(gx + i, gy) * 84, py - 8 + hash2(gx, gy + i) * 16, 3.6);
+  } else if (id === 'verdant' && h > 0.42) { /* fern fans */
+    c.strokeStyle = 'rgba(31,92,46,0.85)'; c.lineWidth = 3; c.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = -2.4 + i * 0.42;
+      c.moveTo(px, py + 8);
+      c.quadraticCurveTo(px + Math.cos(a) * 22, py + Math.sin(a) * 22, px + Math.cos(a) * 38, py + Math.sin(a) * 34 + 8);
+    }
+    c.stroke();
+  }
+}
+
+/* Horizon landmarks that pull you forward: the Cinder volcano with its
+   smoke plume, Frostmere's snow-peak range, Obsidian crystal spires. */
+function drawHorizonLandmarks(c, cam, view, t) {
+  /* volcano */
+  let x = 5780 - cam.x, y = 430 - cam.y;
+  if (x > -520 && y > -560 && x < view.w + 520 && y < view.h + 200) {
+    c.fillStyle = 'rgba(0,0,0,0.3)'; ellipse(c, x + 30, y + 16, 300, 54);
+    c.fillStyle = '#5a3436'; poly(c, [[x - 300, y], [x - 62, y - 330], [x + 62, y - 330], [x + 300, y]]);
+    c.fillStyle = '#46282c'; poly(c, [[x, y - 330], [x + 62, y - 330], [x + 300, y], [x + 60, y]]);
+    c.fillStyle = '#2e1a1c'; ellipse(c, x, y - 330, 66, 18);
+    const pulse = 0.75 + Math.sin(t * 2.2) * 0.25;
+    c.fillStyle = 'rgba(255,122,60,' + pulse + ')'; ellipse(c, x, y - 332, 46, 12);
+    c.fillStyle = '#ffd76a'; ellipse(c, x, y - 334, 22, 6);
+    c.strokeStyle = 'rgba(255,122,60,0.9)'; c.lineWidth = 9; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x - 18, y - 326);
+    c.quadraticCurveTo(x - 70, y - 200, x - 118, y - 60); c.stroke();
+    c.beginPath(); c.moveTo(x + 30, y - 324);
+    c.quadraticCurveTo(x + 96, y - 190, x + 150, y - 40); c.stroke();
+    for (let i = 0; i < 6; i++) {
+      const fy = (t * 26 + i * 52) % 312;
+      c.fillStyle = 'rgba(225,220,228,' + (0.34 - fy / 312 * 0.26) + ')';
+      circle(c, x + Math.sin(t * 0.9 + i * 1.7) * 22 + fy * 0.34, y - 356 - fy, 20 + fy * 0.14);
+    }
+    c.font = '700 15px Georgia, serif'; c.textAlign = 'center';
+    c.fillStyle = 'rgba(20,10,12,0.6)';
+    const tw = c.measureText('Mount Ignivar').width + 22;
+    roundRect(c, x - tw / 2, y - 392, tw, 24, 11); c.fill();
+    c.fillStyle = '#ffb35c'; c.fillText('Mount Ignivar', x, y - 375);
+  }
+  /* frostmere peak range along the north edge */
+  for (let i = 0; i < 7; i++) {
+    const wx = 180 + i * 320 + hash2(i, 3) * 90, wy = 250 + hash2(3, i) * 90;
+    x = wx - cam.x; y = wy - cam.y;
+    if (x < -340 || y < -460 || x > view.w + 340 || y > view.h + 160) continue;
+    const s = 0.85 + hash2(i, 8) * 0.55;
+    c.fillStyle = 'rgba(70,100,140,0.35)'; ellipse(c, x + 26 * s, y + 12, 170 * s, 30 * s);
+    c.fillStyle = '#7d97b5'; poly(c, [[x - 175 * s, y], [x, y - 300 * s], [x + 175 * s, y]]);
+    c.fillStyle = '#5f7c9e'; poly(c, [[x, y - 300 * s], [x + 175 * s, y], [x + 40 * s, y]]);
+    c.fillStyle = '#ffffff';
+    poly(c, [[x - 52 * s, y - 212 * s], [x, y - 300 * s], [x + 52 * s, y - 212 * s],
+             [x + 24 * s, y - 232 * s], [x, y - 206 * s], [x - 26 * s, y - 234 * s]]);
+  }
+  /* obsidian crystal spires */
+  for (const [wx, wy, s] of [[4750, 3450, 1.15], [6120, 3550, 0.95], [4900, 4620, 0.85], [6050, 4650, 1.05]]) {
+    x = wx - cam.x; y = wy - cam.y;
+    if (x < -220 || y < -420 || x > view.w + 220 || y > view.h + 160) continue;
+    c.fillStyle = 'rgba(0,0,0,0.35)'; ellipse(c, x + 18 * s, y + 10, 86 * s, 22 * s);
+    for (const [ox, hgt, col] of [[-46, 190, '#7a5cff'], [0, 290, '#9be7ff'], [48, 165, '#5c8aff']]) {
+      c.fillStyle = col;
+      poly(c, [[x + (ox - 26) * s, y], [x + ox * s, y - hgt * s], [x + (ox + 26) * s, y]]);
+      c.fillStyle = 'rgba(255,255,255,0.4)';
+      poly(c, [[x + ox * s, y - hgt * s], [x + (ox + 26) * s, y], [x + (ox + 4) * s, y]]);
+    }
+    const g = c.createRadialGradient(x, y - 150 * s, 4, x, y - 150 * s, 130 * s);
+    g.addColorStop(0, 'rgba(155,231,255,0.35)'); g.addColorStop(1, 'rgba(155,231,255,0)');
+    c.fillStyle = g; circle(c, x, y - 150 * s, 130 * s);
+  }
+}
+
 export function drawProps(c, cam, view, t) {
   const cell = 105;
   const x0 = Math.max(0, Math.floor(cam.x / cell)), x1 = Math.floor((cam.x + view.w) / cell);
@@ -112,6 +239,53 @@ export function drawProps(c, cam, view, t) {
 
 function drawTree(c, x, y, s, region, t) {
   c.fillStyle = 'rgba(0,0,0,0.22)'; ellipse(c, x + 14 * s, y + 6 * s, 30 * s, 10 * s);
+  const variant = hash2(Math.round(x * 0.37), Math.round(y * 0.41));
+  if (region.id === 'sunscar' && variant > 0.45) { /* cactus */
+    c.fillStyle = '#3f8a4a';
+    roundRect(c, x - 9 * s, y - 86 * s, 18 * s, 88 * s, 9 * s); c.fill();
+    roundRect(c, x - 30 * s, y - 62 * s, 13 * s, 34 * s, 6 * s); c.fill();
+    roundRect(c, x - 30 * s, y - 40 * s, 24 * s, 12 * s, 6 * s); c.fill();
+    roundRect(c, x + 18 * s, y - 74 * s, 13 * s, 40 * s, 6 * s); c.fill();
+    roundRect(c, x + 6 * s, y - 46 * s, 24 * s, 12 * s, 6 * s); c.fill();
+    c.fillStyle = '#ff8fb8'; circle(c, x, y - 92 * s, 7 * s);
+    return;
+  }
+  if ((region.id === 'cinder' || region.id === 'obsidian') && variant > 0.4) { /* dead tree */
+    c.strokeStyle = '#241a1e'; c.lineWidth = 9 * s; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 6 * s, y - 52 * s, x - 4 * s, y - 92 * s); c.stroke();
+    c.lineWidth = 5.5 * s;
+    c.beginPath(); c.moveTo(x + 2 * s, y - 56 * s); c.lineTo(x - 42 * s, y - 88 * s); c.stroke();
+    c.beginPath(); c.moveTo(x, y - 72 * s); c.lineTo(x + 38 * s, y - 104 * s); c.stroke();
+    c.beginPath(); c.moveTo(x - 24 * s, y - 74 * s); c.lineTo(x - 46 * s, y - 66 * s); c.stroke();
+    c.fillStyle = region.accent; circle(c, x + 38 * s, y - 106 * s, 3.6 * s);
+    return;
+  }
+  if (region.id === 'murkfen' && variant > 0.5) { /* giant glow mushroom */
+    c.fillStyle = '#d8cbb0'; poly(c, [[x - 11 * s, y], [x - 7 * s, y - 44 * s], [x + 7 * s, y - 44 * s], [x + 11 * s, y]]);
+    c.fillStyle = '#4a7a5c';
+    c.beginPath(); c.ellipse(x, y - 46 * s, 42 * s, 24 * s, 0, Math.PI, 6.283); c.fill();
+    c.fillStyle = 'rgba(182,255,158,0.95)';
+    for (let i = 0; i < 6; i++) circle(c, x + (hash2(x, i) - 0.5) * 62 * s, y - (52 + hash2(i, y) * 16) * s, 3.6 * s);
+    const g = c.createRadialGradient(x, y - 46 * s, 2, x, y - 46 * s, 66 * s);
+    g.addColorStop(0, 'rgba(182,255,158,0.4)'); g.addColorStop(1, 'rgba(182,255,158,0)');
+    c.fillStyle = g; circle(c, x, y - 46 * s, 66 * s);
+    return;
+  }
+  if (region.id === 'reedmere' && variant > 0.55) { /* palm */
+    c.strokeStyle = '#7a5a36'; c.lineWidth = 8 * s; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x, y);
+    c.quadraticCurveTo(x + 10 * s, y - 58 * s, x + 24 * s, y - 96 * s); c.stroke();
+    c.strokeStyle = '#2f8a4a'; c.lineWidth = 6 * s;
+    for (let f = 0; f < 6; f++) {
+      const a = -2.8 + f * 0.56, sway = Math.sin(t * 1.6 + x) * 3;
+      c.beginPath(); c.moveTo(x + 24 * s, y - 96 * s);
+      c.quadraticCurveTo(x + 24 * s + Math.cos(a) * 42 * s, y - 96 * s + Math.sin(a) * 28 * s - 12 * s,
+        x + 24 * s + Math.cos(a) * 68 * s + sway, y - 96 * s + Math.sin(a) * 42 * s + 16 * s);
+      c.stroke();
+    }
+    c.fillStyle = '#c98a4a'; circle(c, x + 18 * s, y - 88 * s, 6 * s); circle(c, x + 30 * s, y - 86 * s, 6 * s);
+    return;
+  }
   c.fillStyle = '#5a4030'; c.fillRect(x - 4 * s, y - 26 * s, 8 * s, 28 * s);
   const sway = Math.sin(t * 1.3) * 2.2 * s;
   const pine = region.id === 'frostmere' || region.id === 'verdant' || region.id === 'murkfen';
@@ -162,7 +336,7 @@ function house(c, x, y, s, roof, wall) {
 
 export function drawLandmark(c, L, cam, t, lit) {
   const x = L.x - cam.x, y = L.y - cam.y;
-  if (x < -320 || y < -420 || x > 1600 || y > 1220) return;
+  if (x < -420 || y < -560 || x > 1700 || y > 1320) return;
   c.save(); c.translate(x, y);
   if (L.kind === 'beacon') {
     c.fillStyle = 'rgba(0,0,0,0.25)'; ellipse(c, 26, 12, 95, 26);
@@ -181,10 +355,20 @@ export function drawLandmark(c, L, cam, t, lit) {
     c.fillStyle = g; circle(c, 0, -272, (lit ? 150 : 78) * flick);
     c.fillStyle = '#fff3c4'; poly(c, [[-17, -246], [17, -246], [7, -292 * flick], [-7, -292 * flick]]);
     c.fillStyle = '#ff9a3c'; poly(c, [[-10, -246], [10, -246], [3, -276 * flick], [-3, -276 * flick]]);
+    /* light pillar: faint ember-orange while a wyrm nests here,
+       a gold beam to the sky once relit — readable across the map */
+    const beam = c.createLinearGradient(0, -280, 0, -900);
     if (lit) {
-      c.fillStyle = 'rgba(255,230,160,0.16)';
-      poly(c, [[0, -280], [-260, -640], [260, -640]]);
+      beam.addColorStop(0, 'rgba(255,232,160,0.5)');
+      beam.addColorStop(1, 'rgba(255,232,160,0)');
+    } else {
+      beam.addColorStop(0, 'rgba(255,150,70,0.28)');
+      beam.addColorStop(1, 'rgba(255,150,70,0)');
     }
+    c.fillStyle = beam;
+    poly(c, [[-16, -280], [16, -280], [86, -900], [-86, -900]]);
+    c.fillStyle = lit ? 'rgba(255,240,190,0.35)' : 'rgba(255,170,90,0.2)';
+    poly(c, [[-6, -280], [6, -280], [30, -900], [-30, -900]]);
     c.fillStyle = '#c2483d'; poly(c, [[0, -246], [64, -232 + Math.sin(t * 5) * 4], [0, -216]]);
     c.strokeStyle = '#39415a'; c.lineWidth = 4; c.beginPath(); c.moveTo(0, -246); c.lineTo(0, -196); c.stroke();
   } else if (L.kind === 'village') {
@@ -292,6 +476,83 @@ export function drawLandmark(c, L, cam, t, lit) {
       c.bezierCurveTo(-30 + i * 38, -150 + Math.sin(t * 2 + i) * 18, -80 + i * 38, -80, -48 + i * 38, 0);
       c.stroke();
     }
+  } else if (L.kind === 'colossus') {
+    /* a giant of the old world: stone warden, sword planted, mossy
+       in Reedmere's lake, ember-cracked in the Cinder Wastes */
+    const ember = L.region === 'cinder';
+    const stone = ember ? '#5a4038' : '#7d8b84', dark = ember ? '#42302a' : '#5d6b64';
+    c.fillStyle = 'rgba(0,0,0,0.3)'; ellipse(c, 24, 16, 150, 36);
+    if (!ember) { /* ripples around the sunken legs */
+      c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 3;
+      for (let i = 0; i < 3; i++) {
+        c.beginPath();
+        c.ellipse(0, 12, 120 + i * 44 + Math.sin(t * 1.7 + i) * 7, 30 + i * 11, 0, 0, 6.283);
+        c.stroke();
+      }
+    }
+    c.fillStyle = dark;
+    poly(c, [[-72, 8], [-58, -150], [-16, -150], [-22, 8]]);       /* legs */
+    poly(c, [[24, 8], [30, -150], [70, -150], [78, 8]]);
+    c.fillStyle = stone;
+    poly(c, [[-66, -148], [66, -148], [52, -300], [-52, -300]]);  /* torso */
+    c.fillStyle = dark; poly(c, [[0, -300], [52, -300], [66, -148], [10, -148]]);
+    c.fillStyle = ember ? '#ff7a3c' : '#9be7ff';                     /* heart-core */
+    const corePulse = 0.7 + Math.sin(t * 2.6) * 0.3;
+    c.globalAlpha = corePulse; circle(c, 0, -238, 17); c.globalAlpha = 1;
+    c.fillStyle = '#ffffff'; circle(c, 0, -238, 7);
+    c.strokeStyle = stone; c.lineWidth = 34; c.lineCap = 'round';   /* arms */
+    c.beginPath(); c.moveTo(-56, -282); c.quadraticCurveTo(-118, -210, -104, -118); c.stroke();
+    c.beginPath(); c.moveTo(56, -282); c.quadraticCurveTo(112, -226, 96, -158); c.stroke();
+    c.fillStyle = stone; circle(c, -104, -112, 24); circle(c, 96, -152, 24);
+    /* planted greatsword in the right fist */
+    c.strokeStyle = '#c8d2e0'; c.lineWidth = 13;
+    c.beginPath(); c.moveTo(96, -152); c.lineTo(122, 6); c.stroke();
+    c.strokeStyle = '#ffd76a'; c.lineWidth = 8;
+    c.beginPath(); c.moveTo(72, -138); c.lineTo(118, -160); c.stroke();
+    /* head with crown spikes and glowing eyes */
+    c.fillStyle = stone; roundRect(c, -34, -382, 68, 76, 14); c.fill();
+    c.fillStyle = dark;
+    for (let i = -2; i <= 2; i++) poly(c, [[i * 17 - 7, -378], [i * 17 + 7, -378], [i * 17, -424 - (2 - Math.abs(i)) * 12]]);
+    c.fillStyle = ember ? '#ffb35c' : '#bff1ff';
+    circle(c, -15, -348, 6.5); circle(c, 15, -348, 6.5);
+    c.fillStyle = dark; c.fillRect(-18, -322, 36, 7);
+    if (!ember) { /* moss + hanging vines */
+      c.fillStyle = 'rgba(63,158,77,0.8)';
+      circle(c, -48, -292, 20); circle(c, 44, -270, 16); circle(c, -26, -372, 14);
+      c.strokeStyle = 'rgba(63,158,77,0.75)'; c.lineWidth = 4;
+      c.beginPath(); c.moveTo(-56, -280); c.quadraticCurveTo(-66, -210, -54, -160); c.stroke();
+      c.beginPath(); c.moveTo(52, -296); c.quadraticCurveTo(64, -230, 50, -186); c.stroke();
+    } else { /* ember cracks */
+      c.strokeStyle = 'rgba(255,122,60,0.9)'; c.lineWidth = 3.4;
+      c.beginPath(); c.moveTo(-30, -290); c.lineTo(-12, -240); c.lineTo(-34, -196); c.stroke();
+      c.beginPath(); c.moveTo(34, -282); c.lineTo(20, -228); c.lineTo(40, -184); c.stroke();
+    }
+  } else if (L.kind === 'spire') {
+    /* Sky-Spire: a crystal needle over Frostmere, aurora-touched */
+    c.fillStyle = 'rgba(70,100,140,0.4)'; ellipse(c, 20, 12, 120, 28);
+    for (const [ox, hgt, col] of [[-64, 210, '#6fc3e8'], [0, 360, '#bff1ff'], [66, 180, '#7fb2d9']]) {
+      c.fillStyle = col;
+      poly(c, [[ox - 34, 0], [ox, -hgt], [ox + 34, 0]]);
+      c.fillStyle = 'rgba(255,255,255,0.55)';
+      poly(c, [[ox, -hgt], [ox + 34, 0], [ox + 5, 0]]);
+    }
+    const g = c.createRadialGradient(0, -330, 3, 0, -330, 150);
+    g.addColorStop(0, 'rgba(190,240,255,0.85)'); g.addColorStop(1, 'rgba(140,220,255,0)');
+    c.fillStyle = g; circle(c, 0, -330, 150);
+    c.fillStyle = '#ffffff'; poly(c, [[0, -392], [13, -330], [0, -276], [-13, -330]]);
+    c.strokeStyle = 'rgba(190,240,255,0.7)'; c.lineWidth = 3;
+    c.beginPath(); c.ellipse(0, -300, 74, 20, -0.24, 0, 6.283); c.stroke();
+    c.beginPath(); c.ellipse(0, -300, 96, 27, -0.24, 0.6, 3.6); c.stroke();
+  }
+  /* name plate for the giants so the screenshot names them */
+  if (L.kind === 'colossus' || L.kind === 'spire') {
+    const labelY = L.kind === 'colossus' ? -452 : -416;
+    c.font = '700 16px Georgia, serif'; c.textAlign = 'center';
+    const tw = c.measureText(L.name).width + 26;
+    c.fillStyle = 'rgba(12,14,24,0.72)'; roundRect(c, -tw / 2, labelY, tw, 27, 13); c.fill();
+    c.strokeStyle = 'rgba(255,214,140,0.8)'; c.lineWidth = 1.6;
+    roundRect(c, -tw / 2, labelY, tw, 27, 13); c.stroke();
+    c.fillStyle = '#ffe9b0'; c.fillText(L.name, 0, labelY + 19);
   }
   c.restore();
 }
@@ -324,6 +585,13 @@ export function roundRect(c, x, y, w, h, r) {
 export function drawPlayer(c, p, cam, t) {
   const x = p.x - cam.x, y = p.y - cam.y;
   if (p.mounted) { drawDrake(c, x, y, p, t); return; }
+  /* gold hero ring: the Warden reads instantly at any zoom */
+  c.strokeStyle = 'rgba(255,215,106,' + (0.65 + Math.sin(t * 3.4) * 0.25) + ')';
+  c.lineWidth = 3.4;
+  c.beginPath(); c.ellipse(x, y + 6, 34, 13, 0, 0, 6.283); c.stroke();
+  c.strokeStyle = 'rgba(255,243,196,0.5)'; c.lineWidth = 2;
+  c.beginPath(); c.ellipse(x, y + 6, 42 + Math.sin(t * 3.4) * 3, 16, 0, 0, 6.283); c.stroke();
+  c.save(); c.translate(x, y); c.scale(1.24, 1.24); c.translate(-x, -y);
   const bob = p.moving ? Math.abs(Math.sin(p.walk * 11)) * 5 : Math.sin(t * 2.4) * 1.6;
   const lean = p.moving ? Math.cos(p.face) * 4 : 0;
   c.fillStyle = 'rgba(0,0,0,0.3)'; ellipse(c, x + 7, y + 5, 26, 9);
@@ -377,6 +645,7 @@ export function drawPlayer(c, p, cam, t) {
   c.fillStyle = g; circle(c, lx, ly, 58);
   c.fillStyle = '#ffd76a'; c.fillRect(lx - 6, ly - 8, 12, 16);
   c.strokeStyle = '#5a4632'; c.lineWidth = 2.5; c.strokeRect(lx - 6, ly - 8, 12, 16);
+  c.restore();
 }
 
 export function drawDrake(c, x, y, p, t) {
@@ -424,6 +693,7 @@ export function drawFoe(c, f, cam, t) {
   if (!f.alive) return;
   const x = f.x - cam.x, y = f.y - cam.y;
   if (x < -90 || y < -110 || x > 1750 || y > 1150) return;
+  if (f.kind === 'bandit') { drawBandit(c, f, x, y, t); return; }
   const s = f.scale, bob = Math.abs(Math.sin(t * 6 + f.homeX)) * 4;
   c.fillStyle = 'rgba(0,0,0,0.26)'; ellipse(c, x + 6, y + 5, 30 * s, 10 * s);
   if (f.windup > 0) {
@@ -456,6 +726,54 @@ export function drawFoe(c, f, cam, t) {
   if (f.hp < f.maxHp) {
     c.fillStyle = 'rgba(10,12,20,0.7)'; roundRect(c, x - 30, y - 84 * s, 60, 8, 4); c.fill();
     c.fillStyle = '#e2483d'; roundRect(c, x - 28, y - 82 * s, 56 * Math.max(0, f.hp / f.maxHp), 4, 2); c.fill();
+  }
+}
+
+/* Camp bandits: hooded raiders with red scarves and curved blades. */
+function drawBandit(c, f, x, y, t) {
+  const bob = Math.abs(Math.sin(t * 7 + f.homeX)) * 3.4;
+  c.fillStyle = 'rgba(0,0,0,0.28)'; ellipse(c, x + 6, y + 5, 24, 8.5);
+  if (f.windup > 0) {
+    c.strokeStyle = 'rgba(255,70,50,0.9)'; c.lineWidth = 3.4;
+    c.beginPath(); c.arc(x, y - 30, 48 + Math.sin(t * 26) * 4, 0, 6.283); c.stroke();
+    c.fillStyle = 'rgba(255,70,50,0.15)'; circle(c, x, y - 30, 48);
+  }
+  const body = f.flash > 0.4 ? '#ffffff' : f.color;
+  c.strokeStyle = '#33302a'; c.lineWidth = 8; c.lineCap = 'round';
+  const step = Math.sin(t * 8 + f.homeY) * 9;
+  c.beginPath(); c.moveTo(x - 7, y - 20); c.lineTo(x - 8 + step * 0.6, y + 2); c.stroke();
+  c.beginPath(); c.moveTo(x + 7, y - 20); c.lineTo(x + 8 - step * 0.6, y + 2); c.stroke();
+  c.fillStyle = body;
+  poly(c, [[x - 16, y - 62 - bob], [x + 16, y - 62 - bob], [x + 12, y - 16 - bob * 0.4], [x - 12, y - 16 - bob * 0.4]]);
+  c.fillStyle = shade(f.color, -26);
+  poly(c, [[x + 2, y - 62 - bob], [x + 16, y - 62 - bob], [x + 12, y - 16 - bob * 0.4], [x + 2, y - 16 - bob * 0.4]]);
+  c.fillStyle = '#c9a45c'; c.fillRect(x - 14, y - 34 - bob * 0.6, 28, 6);
+  /* red scarf */
+  c.fillStyle = '#c2483d';
+  poly(c, [[x - 13, y - 64 - bob], [x + 13, y - 64 - bob], [x + 6, y - 48 - bob], [x - 8, y - 48 - bob]]);
+  const sway = Math.sin(t * 4.2 + f.homeX) * 5;
+  poly(c, [[x - 12, y - 60 - bob], [x - 30 + sway, y - 34 - bob], [x - 16, y - 38 - bob]]);
+  /* hooded head, mask, eyes */
+  c.fillStyle = '#e8b890'; circle(c, x, y - 76 - bob, 12.5);
+  c.fillStyle = shade(f.color, -14);
+  poly(c, [[x - 15, y - 78 - bob], [x + 15, y - 78 - bob], [x, y - 104 - bob]]);
+  c.fillStyle = '#2c2420'; c.fillRect(x - 11, y - 72 - bob, 22, 9);
+  c.fillStyle = '#ffd76a';
+  circle(c, x - 5 + Math.cos(f.face) * 3, y - 78 - bob, 2.2);
+  circle(c, x + 5 + Math.cos(f.face) * 3, y - 78 - bob, 2.2);
+  /* curved blade arm */
+  const ang = f.windup > 0 ? f.face - 1.9 : f.face + 0.8;
+  const hx = x + Math.cos(ang) * 22, hy = y - 48 - bob + Math.sin(ang) * 15;
+  c.strokeStyle = body; c.lineWidth = 8;
+  c.beginPath(); c.moveTo(x, y - 54 - bob); c.lineTo(hx, hy); c.stroke();
+  c.strokeStyle = '#e8eef7'; c.lineWidth = 4.6;
+  c.beginPath(); c.moveTo(hx, hy);
+  c.quadraticCurveTo(hx + Math.cos(ang) * 30, hy + Math.sin(ang) * 28 - 8,
+    hx + Math.cos(ang + 0.5) * 44, hy + Math.sin(ang + 0.5) * 40);
+  c.stroke();
+  if (f.hp < f.maxHp) {
+    c.fillStyle = 'rgba(10,12,20,0.7)'; roundRect(c, x - 30, y - 118, 60, 8, 4); c.fill();
+    c.fillStyle = '#e2483d'; roundRect(c, x - 28, y - 116, 56 * Math.max(0, f.hp / f.maxHp), 4, 2); c.fill();
   }
 }
 
@@ -530,9 +848,9 @@ export function drawBoss(c, b, cam, t) {
   c.font = '700 16px Georgia, serif'; c.textAlign = 'center';
   const label = b.name + '  ·  ' + b.title;
   const tw = c.measureText(label).width + 26;
-  c.fillStyle = 'rgba(16,10,18,0.72)'; roundRect(c, x - tw / 2, by - 196, tw, 27, 13); c.fill();
-  c.strokeStyle = b.color; c.lineWidth = 1.6; roundRect(c, x - tw / 2, by - 196, tw, 27, 13); c.stroke();
-  c.fillStyle = '#ffe9d8'; c.fillText(label, x, by - 177);
+  c.fillStyle = 'rgba(16,10,18,0.72)'; roundRect(c, x - tw / 2, by - 172, tw, 27, 13); c.fill();
+  c.strokeStyle = b.color; c.lineWidth = 1.6; roundRect(c, x - tw / 2, by - 172, tw, 27, 13); c.stroke();
+  c.fillStyle = '#ffe9d8'; c.fillText(label, x, by - 153);
 }
 
 export function drawPickups(c, G, cam, t) {
@@ -623,6 +941,274 @@ export function drawParticles(c, G, cam) {
     c.fillText(f.text, f.x - cam.x, f.y - cam.y - f.t * 46);
   }
   c.globalAlpha = 1;
+}
+
+/* A bandit camp: 3 tents, a campfire, a war banner, crates and the
+   loot chest. Cleared camps fly a gold banner and the chest glows. */
+export function drawCamp(c, camp, cam, t) {
+  const x = camp.x - cam.x, y = camp.y - cam.y;
+  if (x < -280 || y < -300 || x > 1560 || y > 1100) return;
+  c.fillStyle = 'rgba(90,64,38,0.35)'; ellipse(c, x, y + 18, 168, 62);
+  c.strokeStyle = 'rgba(90,64,38,0.6)'; c.lineWidth = 3;
+  c.beginPath(); c.ellipse(x, y + 18, 168, 62, 0, 0, 6.283); c.stroke();
+  for (const [ox, oy, col] of [[-118, -18, '#8a5a3a'], [112, -30, '#7a4a34'], [-24, -84, '#96684a']]) {
+    c.fillStyle = 'rgba(0,0,0,0.25)'; ellipse(c, x + ox + 10, y + oy + 8, 62, 17);
+    c.fillStyle = col; poly(c, [[x + ox - 58, y + oy + 6], [x + ox, y + oy - 78], [x + ox + 58, y + oy + 6]]);
+    c.fillStyle = shade(col, -30); poly(c, [[x + ox, y + oy - 78], [x + ox + 58, y + oy + 6], [x + ox + 12, y + oy + 6]]);
+    c.fillStyle = '#2c1c12'; poly(c, [[x + ox - 15, y + oy + 6], [x + ox, y + oy - 38], [x + ox + 15, y + oy + 6]]);
+    c.strokeStyle = '#5a4030'; c.lineWidth = 3.4;
+    c.beginPath(); c.moveTo(x + ox, y + oy - 78); c.lineTo(x + ox, y + oy - 94); c.stroke();
+  }
+  /* campfire with animated flame + smoke */
+  c.fillStyle = '#4a4f5e';
+  for (let i = 0; i < 6; i++) circle(c, x + Math.cos(i * 1.05) * 26, y + 26 + Math.sin(i * 1.05) * 11, 8);
+  c.strokeStyle = '#5a4030'; c.lineWidth = 6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x - 20, y + 34); c.lineTo(x + 20, y + 20); c.stroke();
+  c.beginPath(); c.moveTo(x - 18, y + 20); c.lineTo(x + 18, y + 34); c.stroke();
+  const flick = 1 + Math.sin(t * 11 + camp.idx * 2) * 0.16;
+  const g = c.createRadialGradient(x, y + 8, 2, x, y + 8, 86);
+  g.addColorStop(0, 'rgba(255,200,110,0.75)'); g.addColorStop(1, 'rgba(255,140,50,0)');
+  c.fillStyle = g; circle(c, x, y + 8, 86);
+  c.fillStyle = '#ff9a3c'; poly(c, [[x - 15, y + 26], [x + 15, y + 26], [x, y - 30 * flick]]);
+  c.fillStyle = '#ffd76a'; poly(c, [[x - 8, y + 26], [x + 8, y + 26], [x, y - 14 * flick]]);
+  for (let i = 0; i < 3; i++) {
+    const fy = (t * 30 + i * 34 + camp.idx * 17) % 102;
+    c.fillStyle = 'rgba(220,220,230,' + (0.3 - fy / 102 * 0.24) + ')';
+    circle(c, x + Math.sin(t * 2 + i * 2.1) * 8 + fy * 0.22, y - 26 - fy, 8 + fy * 0.12);
+  }
+  /* war banner */
+  c.strokeStyle = '#4a3220'; c.lineWidth = 5;
+  c.beginPath(); c.moveTo(x + 66, y + 34); c.lineTo(x + 66, y - 104); c.stroke();
+  c.fillStyle = camp.cleared ? '#ffd76a' : '#c2483d';
+  const wave = Math.sin(t * 5 + camp.idx) * 5;
+  poly(c, [[x + 66, y - 104], [x + 128, y - 92 + wave], [x + 66, y - 66]]);
+  c.fillStyle = camp.cleared ? '#7a5410' : '#ffffff';
+  c.font = '900 19px Georgia, serif'; c.textAlign = 'center';
+  c.fillText(camp.cleared ? '★' : '☠', x + 88, y - 82 + wave * 0.5);
+  /* crates + loot chest */
+  c.fillStyle = '#8a6a45'; c.fillRect(x - 96, y + 30, 34, 30);
+  c.strokeStyle = '#5a4030'; c.lineWidth = 2.6; c.strokeRect(x - 96, y + 30, 34, 30);
+  c.beginPath(); c.moveTo(x - 96, y + 30); c.lineTo(x - 62, y + 60); c.stroke();
+  if (!camp.looted) {
+    const glow = camp.cleared ? 0.65 + Math.sin(t * 4.4) * 0.35 : 0.18;
+    const cg = c.createRadialGradient(x + 34, y + 40, 2, x + 34, y + 40, 58);
+    cg.addColorStop(0, 'rgba(255,225,140,' + glow + ')'); cg.addColorStop(1, 'rgba(255,210,90,0)');
+    c.fillStyle = cg; circle(c, x + 34, y + 40, 58);
+    c.fillStyle = '#6b4a2f'; roundRect(c, x + 12, y + 30, 46, 30, 5); c.fill();
+    c.fillStyle = '#8a6a45'; roundRect(c, x + 12, y + 22, 46, 16, 7); c.fill();
+    c.fillStyle = '#ffd76a'; c.fillRect(x + 30, y + 34, 10, 13);
+  }
+  c.font = '700 13.5px Georgia, serif';
+  const label = camp.name + (camp.cleared ? ' — cleared ★' : '');
+  const tw = c.measureText(label).width + 20;
+  c.fillStyle = 'rgba(16,12,10,0.68)'; roundRect(c, x - tw / 2, y - 146, tw, 22, 10); c.fill();
+  c.fillStyle = camp.cleared ? '#ffd76a' : '#ffb0a0';
+  c.fillText(label, x, y - 130);
+}
+
+/* A merchant caravan on the road: horse, covered wagon, driver,
+   lantern. The living proof the world is crossed by vehicle too. */
+export function drawCaravan(c, cv, cam, t) {
+  const x = cv.x - cam.x, y = cv.y - cam.y;
+  if (x < -240 || y < -240 || x > 1520 || y > 1040) return;
+  const dir = Math.cos(cv.face) >= 0 ? 1 : -1;
+  const bob = cv.pause > 0 ? 0 : Math.abs(Math.sin(cv.wheel * 2.2)) * 2.4;
+  c.fillStyle = 'rgba(0,0,0,0.28)'; ellipse(c, x + 8, y + 14, 104, 24);
+  c.save(); c.translate(x, y - bob); c.scale(dir, 1);
+  /* horse */
+  c.fillStyle = '#7a5230'; ellipse(c, 78, -34, 40, 19);
+  c.strokeStyle = '#7a5230'; c.lineWidth = 15; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(106, -44); c.quadraticCurveTo(130, -66, 142, -60); c.stroke();
+  c.fillStyle = '#8a6238'; ellipse(c, 150, -58, 19, 11);
+  poly(c, [[138, -66], [134, -84], [146, -70]]);
+  c.fillStyle = '#3a2a1c';
+  poly(c, [[104, -58], [122, -78], [116, -50]]); /* mane */
+  c.strokeStyle = '#6b4a2c'; c.lineWidth = 7.5;
+  const trot = cv.pause > 0 ? 0 : Math.sin(cv.wheel * 3.1) * 11;
+  c.beginPath(); c.moveTo(56, -20); c.lineTo(52 + trot, 8); c.stroke();
+  c.beginPath(); c.moveTo(96, -20); c.lineTo(100 - trot, 8); c.stroke();
+  c.strokeStyle = '#3a2a1c'; c.lineWidth = 6;
+  c.beginPath(); c.moveTo(40, -40); c.quadraticCurveTo(24, -22, 30, 0); c.stroke(); /* tail */
+  c.fillStyle = 'hsl(' + cv.hue + ',55%,45%)'; c.fillRect(62, -56, 34, 15); /* saddle blanket */
+  /* shafts */
+  c.strokeStyle = '#5a4030'; c.lineWidth = 4.5;
+  c.beginPath(); c.moveTo(34, -26); c.lineTo(58, -30); c.stroke();
+  /* wagon bed + canopy */
+  c.fillStyle = '#6b4a2f'; roundRect(c, -86, -44, 122, 40, 7); c.fill();
+  c.fillStyle = '#54382a'; roundRect(c, -86, -16, 122, 12, 5); c.fill();
+  c.fillStyle = 'hsl(' + cv.hue + ',52%,52%)';
+  c.beginPath(); c.ellipse(-25, -44, 64, 46, 0, Math.PI, 6.283); c.fill();
+  c.fillStyle = 'hsla(' + cv.hue + ',52%,38%,0.85)';
+  c.beginPath(); c.ellipse(-25, -44, 64, 46, 0, Math.PI * 1.5, 6.283); c.fill();
+  c.strokeStyle = 'rgba(60,40,24,0.55)'; c.lineWidth = 3;
+  for (let i = 0; i < 4; i++) {
+    c.beginPath(); c.ellipse(-25, -44, 64 - i * 2, 46, 0, Math.PI + i * 0.42, Math.PI + i * 0.42 + 0.2); c.stroke();
+  }
+  c.fillStyle = '#ffd76a'; circle(c, -25, -92, 6);
+  /* crates + sacks at the back */
+  c.fillStyle = '#a87c4a'; c.fillRect(-98, -38, 26, 26);
+  c.strokeStyle = '#6b4a2f'; c.lineWidth = 2.4; c.strokeRect(-98, -38, 26, 26);
+  c.fillStyle = '#c9b078'; ellipse(c, -84, -46, 15, 11);
+  /* wheels */
+  for (const [wx, wr] of [[-58, 21], [16, 17]]) {
+    c.fillStyle = '#4a3220'; circle(c, wx, -2, wr);
+    c.fillStyle = '#8a6a45'; circle(c, wx, -2, wr - 5);
+    c.strokeStyle = '#4a3220'; c.lineWidth = 3.4;
+    for (let i = 0; i < 4; i++) {
+      const a = cv.wheel + i * Math.PI / 2;
+      c.beginPath(); c.moveTo(wx, -2);
+      c.lineTo(wx + Math.cos(a) * (wr - 4), -2 + Math.sin(a) * (wr - 4)); c.stroke();
+    }
+    c.fillStyle = '#ffd76a'; circle(c, wx, -2, 4.5);
+  }
+  /* driver with lantern */
+  c.fillStyle = 'hsl(' + cv.hue + ',48%,40%)';
+  poly(c, [[28, -44], [46, -44], [48, -74], [30, -74]]);
+  c.fillStyle = '#f0c8a0'; circle(c, 39, -84, 10.5);
+  c.fillStyle = '#5a4632'; poly(c, [[26, -88], [52, -88], [39, -108]]);
+  const lg = c.createRadialGradient(56, -52, 2, 56, -52, 44);
+  lg.addColorStop(0, 'rgba(255,220,140,0.8)'); lg.addColorStop(1, 'rgba(255,220,140,0)');
+  c.fillStyle = lg; circle(c, 56, -52, 44);
+  c.fillStyle = '#ffd76a'; c.fillRect(51, -60, 10, 14);
+  c.strokeStyle = '#5a4030'; c.lineWidth = 2.2; c.strokeRect(51, -60, 10, 14);
+  c.restore();
+  c.font = '700 13px Georgia, serif'; c.textAlign = 'center';
+  const tw = c.measureText(cv.name).width + 20;
+  c.fillStyle = 'rgba(12,14,24,0.66)'; roundRect(c, x - tw / 2, y - 138 - bob, tw, 21, 10); c.fill();
+  c.fillStyle = '#ffe9b0'; c.fillText(cv.name, x, y - 123 - bob);
+  c.fillStyle = '#ffd76a'; c.font = '900 15px Georgia, serif';
+  c.fillText('◆', x, y - 144 - bob + Math.sin(t * 3.2) * 2.5);
+}
+
+/* Wildlife herd: stags with antlers grazing, scattering as you pass. */
+export function drawHerd(c, herd, cam, t) {
+  for (const a of herd.animals) {
+    const x = herd.x + a.ox - cam.x, y = herd.y + a.oy - cam.y;
+    if (x < -90 || y < -110 || x > 1370 || y > 910) continue;
+    const s = a.scale, dir = Math.cos(a.face) >= 0 ? 1 : -1;
+    const grazing = herd.flee <= 0 && Math.sin(a.graze * 0.9) > 0.1;
+    const run = herd.flee > 0 ? Math.abs(Math.sin(t * 13 + a.graze)) * 6 : 0;
+    c.fillStyle = 'rgba(0,0,0,0.24)'; ellipse(c, x + 6, y + 5, 30 * s, 9 * s);
+    c.save(); c.translate(x, y - run); c.scale(dir * s, s);
+    c.strokeStyle = '#6b4a2c'; c.lineWidth = 6; c.lineCap = 'round';
+    const step = herd.flee > 0 ? Math.sin(t * 13 + a.graze) * 12 : 0;
+    c.beginPath(); c.moveTo(-20, -16); c.lineTo(-22 + step, 4); c.stroke();
+    c.beginPath(); c.moveTo(20, -16); c.lineTo(22 - step, 4); c.stroke();
+    c.fillStyle = '#9a6b40'; ellipse(c, 0, -30, 34, 18);
+    c.fillStyle = '#b58552'; ellipse(c, -2, -24, 26, 12);
+    c.fillStyle = 'rgba(255,248,232,0.85)';
+    for (let i = 0; i < 5; i++) circle(c, -20 + i * 10, -36 + (i % 2) * 8, 3);
+    const headY = grazing ? -16 : -52, headX = grazing ? 44 : 40;
+    c.strokeStyle = '#9a6b40'; c.lineWidth = 13;
+    c.beginPath(); c.moveTo(26, -40); c.quadraticCurveTo(38, -44, headX, headY); c.stroke();
+    c.fillStyle = '#a87c4a'; ellipse(c, headX + 6, headY - 2, 13, 8.5);
+    c.fillStyle = '#26222a'; circle(c, headX + 12, headY - 5, 2.4);
+    if (a.stag) {
+      c.strokeStyle = '#e8dcc0'; c.lineWidth = 3.6;
+      for (const sgn of [-1, 1]) {
+        c.beginPath(); c.moveTo(headX + sgn * 3, headY - 9);
+        c.quadraticCurveTo(headX + sgn * 10, headY - 30, headX + sgn * 16, headY - 42); c.stroke();
+        c.beginPath(); c.moveTo(headX + sgn * 8, headY - 24);
+        c.lineTo(headX + sgn * 18, headY - 30); c.stroke();
+      }
+    }
+    c.fillStyle = '#f4ecd8'; poly(c, [[-34, -38], [-44, -28], [-32, -24]]);
+    c.restore();
+  }
+}
+
+/* Bird flock in V formation, shadows racing over the ground. */
+export function drawFlock(c, flock, cam, t) {
+  const dir = flock.vx >= 0 ? 1 : -1;
+  for (let i = 0; i < flock.n; i++) {
+    const row = Math.ceil(i / 2), side = i === 0 ? 0 : (i % 2 ? 1 : -1);
+    const bx = flock.x - dir * row * 44 - cam.x;
+    const by = flock.y + side * row * 30 + Math.sin(t * 2.2 + i) * 4 - cam.y;
+    if (bx < -60 || by < -60 || bx > 1340 || by > 860) continue;
+    c.fillStyle = 'rgba(0,0,0,0.16)'; ellipse(c, bx + 26, by + 118, 15, 5);
+    const flap = Math.sin(t * 9 + i * 1.3) * 9;
+    c.strokeStyle = 'rgba(38,40,58,0.92)'; c.lineWidth = 3.6; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(bx - 17, by - flap);
+    c.quadraticCurveTo(bx - 6, by + 3, bx, by);
+    c.quadraticCurveTo(bx + 6, by + 3, bx + 17, by - flap);
+    c.stroke();
+    c.fillStyle = '#39415a'; ellipse(c, bx, by + 1, 8, 3.6);
+  }
+}
+
+/* Fishing docks: planks, a post, bobber rings and a fish sign. */
+export function drawFishingSpots(c, cam, t) {
+  for (const spot of FISHING_SPOTS) {
+    const x = spot.x - cam.x, y = spot.y - cam.y;
+    if (x < -160 || y < -160 || x > 1440 || y > 960) continue;
+    c.fillStyle = '#8a6a45';
+    for (let i = 0; i < 5; i++) c.fillRect(x - 52 + i * 4, y - 12 + i * 11, 76, 9);
+    c.strokeStyle = 'rgba(90,64,38,0.7)'; c.lineWidth = 2;
+    for (let i = 0; i < 5; i++) c.strokeRect(x - 52 + i * 4, y - 12 + i * 11, 76, 9);
+    c.fillStyle = '#5a4030'; c.fillRect(x + 18, y - 16, 8, 62); c.fillRect(x - 48, y - 8, 8, 54);
+    /* bobber + rings */
+    const bobY = y + 66 + Math.sin(t * 2.8 + spot.x) * 3;
+    c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 2.4;
+    for (let i = 0; i < 2; i++) {
+      c.beginPath();
+      c.ellipse(x + 6, bobY + 6, 16 + i * 15 + Math.sin(t * 2.4 + i) * 3, 6 + i * 5, 0, 0, 6.283);
+      c.stroke();
+    }
+    c.fillStyle = '#e2483d'; circle(c, x + 6, bobY, 6);
+    c.fillStyle = '#ffffff'; circle(c, x + 6, bobY - 3, 3.4);
+    /* sign */
+    c.fillStyle = '#5a4030'; c.fillRect(x - 66, y - 58, 6, 48);
+    c.fillStyle = '#e8dcc0'; roundRect(c, x - 92, y - 88, 58, 32, 6); c.fill();
+    c.strokeStyle = '#8a6a45'; c.lineWidth = 2.4; roundRect(c, x - 92, y - 88, 58, 32, 6); c.stroke();
+    c.fillStyle = '#2e7ea6';
+    ellipse(c, x - 66, y - 72, 15, 7);
+    poly(c, [[x - 52, y - 72], [x - 42, y - 80], [x - 42, y - 64]]);
+    c.fillStyle = '#ffffff'; circle(c, x - 74, y - 74, 2.4);
+  }
+}
+
+/* Fish leaping in the lakes, and the aurora over Frostmere at night. */
+export function drawFishJumps(c, G, cam) {
+  for (const j of G.fishJumps) {
+    const x = j.x - cam.x, y = j.y - cam.y;
+    const f = j.t / j.max, lift = Math.sin(f * Math.PI) * 42;
+    c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 2.4;
+    c.beginPath(); c.ellipse(x, y + 4, 12 + f * 26, 5 + f * 9, 0, 0, 6.283); c.stroke();
+    c.save(); c.translate(x, y - lift); c.rotate((f - 0.5) * 1.7 * j.dir); c.scale(j.dir, 1);
+    c.fillStyle = '#7cc4e0'; ellipse(c, 0, 0, 17, 7.5);
+    poly(c, [[-15, 0], [-26, -8], [-26, 8]]);
+    c.fillStyle = '#ffffff'; circle(c, 9, -2, 2.6);
+    c.restore();
+  }
+}
+
+export function drawAuroraAndStars(c, view, t, night, aurora) {
+  if (night <= 0.03) return;
+  for (let i = 0; i < 130; i++) {
+    const sx = hash2(i * 3.1, 7) * view.w, sy = hash2(7, i * 5.3) * view.h * 0.62;
+    const tw = 0.45 + Math.sin(t * 2.4 + i * 1.7) * 0.4;
+    c.fillStyle = 'rgba(255,250,230,' + (night * tw) + ')';
+    circle(c, sx, sy, hash2(i, 11) > 0.86 ? 2.4 : 1.4);
+  }
+  if (aurora <= 0.03) return;
+  for (let band = 0; band < 3; band++) {
+    const baseY = 66 + band * 62;
+    const grad = c.createLinearGradient(0, baseY - 30, 0, baseY + 170);
+    const cols = [['120,255,190'], ['110,220,255'], ['190,140,255']][band];
+    grad.addColorStop(0, 'rgba(' + cols + ',' + 0.58 * aurora + ')');
+    grad.addColorStop(1, 'rgba(' + cols + ',0)');
+    c.fillStyle = grad;
+    c.beginPath();
+    c.moveTo(-40, baseY + Math.sin(t * 0.7 + band * 2) * 22);
+    for (let px = 0; px <= view.w + 80; px += 80) {
+      c.lineTo(px - 40, baseY + Math.sin(px * 0.0042 + t * 0.7 + band * 2.1) * 34);
+    }
+    for (let px = view.w + 80; px >= 0; px -= 80) {
+      c.lineTo(px - 40, baseY + 128 + Math.sin(px * 0.005 + t * 0.9 + band) * 26);
+    }
+    c.closePath(); c.fill();
+  }
 }
 
 export function drawWeather(c, view, kind, t, seedOff) {

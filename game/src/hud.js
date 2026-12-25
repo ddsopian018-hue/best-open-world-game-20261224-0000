@@ -1,6 +1,7 @@
 /* Aurelion Wilds — HUD: quest tracker, compass, circular minimap with
-   gold route, vitals, ability hotbar, counters, boss bar, title screen. */
-import { WORLD, REGIONS, LANDMARKS, QUESTS } from './data.js';
+   gold route, camps and caravans, vitals, hotbar, counters, boss bar,
+   fishing cast bar and the title screen. */
+import { WORLD, REGIONS, LANDMARKS, QUESTS, FISHING_SPOTS } from './data.js';
 import { roundRect, shade } from './render-world.js';
 
 const INK = '#f4ecd8', GOLD = '#ffd76a', PANEL = 'rgba(14,16,28,0.78)';
@@ -18,7 +19,7 @@ export function drawQuestTracker(c, G) {
   const q = QUESTS[G.questIdx];
   panel(c, 18, 16, 356, q ? 118 : 74);
   text(c, 'AURELION WILDS', 36, 44, '900 21px Georgia, serif', GOLD);
-  text(c, '9 regions · 6 wyrms · 24 relics · 18 quests', 36, 64, 'italic 13.5px Georgia, serif', '#cdbf9f');
+  text(c, '9 regions · 6 wyrms · 12 camps · 6 caravans · 24 relics', 36, 64, 'italic 13.5px Georgia, serif', '#cdbf9f');
   if (!q) {
     text(c, 'Every beacon burns. The Wilds are free.', 36, 84, '700 14px Georgia, serif', '#a8e063');
     return;
@@ -90,6 +91,23 @@ export function drawMinimap(c, G, view, t) {
     c.fillStyle = b.color; c.beginPath(); c.arc(x, y, 5.5, 0, 6.283); c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 1.4; c.stroke();
   }
+  /* camps (red, gold once cleared), caravans and fishing spots */
+  for (const camp of G.camps) {
+    const x = ox + camp.x * scale, y = oy + camp.y * scale;
+    c.fillStyle = camp.cleared ? '#ffd76a' : '#e2483d';
+    c.beginPath(); c.moveTo(x, y - 5.5); c.lineTo(x + 5, y + 4); c.lineTo(x - 5, y + 4);
+    c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(20,16,12,0.8)'; c.lineWidth = 1.1; c.stroke();
+  }
+  for (const cv of G.caravans) {
+    const x = ox + cv.x * scale, y = oy + cv.y * scale;
+    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x, y, 3.6, 0, 6.283); c.fill();
+    c.strokeStyle = '#8a6a3a'; c.lineWidth = 1.6; c.stroke();
+  }
+  c.fillStyle = '#7cc4e0';
+  for (const spot of FISHING_SPOTS) {
+    c.beginPath(); c.arc(ox + spot.x * scale, oy + spot.y * scale, 2.6, 0, 6.283); c.fill();
+  }
   if (G.questTarget) {
     c.strokeStyle = GOLD; c.lineWidth = 3.4; c.setLineDash([7, 6]); c.lineDashOffset = -t * 26;
     c.beginPath(); c.moveTo(cx, cy);
@@ -150,7 +168,7 @@ export function drawHotbar(c, G, view) {
     { key: 'F', name: 'Fireball', cd: p.fireCd, max: 0.9, icon: '✦' },
     { key: 'R', name: 'Potion ×' + p.potions, cd: 0, max: 1, icon: '♥' },
     { key: 'V', name: p.mounted ? 'Land' : 'Drake', cd: 0, max: 1, icon: '🐉' },
-    { key: 'E', name: 'Talk', cd: 0, max: 1, icon: '!' },
+    { key: 'E', name: 'Interact', cd: 0, max: 1, icon: '!' },
     { key: 'TAB', name: 'Relics', cd: 0, max: 1, icon: '◆' },
   ];
   const sw = 74, gap = 8, total = slots.length * sw + (slots.length - 1) * gap;
@@ -178,11 +196,12 @@ export function drawCounters(c, G, view) {
   const beacons = G.bosses.filter(b => !b.alive).length;
   const x = view.w - 268, y = view.h - 118;
   panel(c, x, y, 250, 100);
+  const camps = G.camps.filter(cp => cp.cleared).length;
   const rows = [
     ['◆ Dawn shards', p.shards + ' / 180', '#ffe9a3'],
     ['✦ Relics', relics + ' / 24', '#9be7ff'],
     ['🔥 Beacons lit', beacons + ' / 6', '#ffb35c'],
-    ['☠ Wyrms slain', beacons + ' / 6', '#ff9a8a'],
+    ['⚑ Camps cleared', camps + ' / 12', '#ff9a8a'],
   ];
   rows.forEach((r, i) => {
     text(c, r[0], x + 18, y + 30 + i * 22, '700 14.5px Georgia, serif', r[2]);
@@ -240,6 +259,29 @@ export function drawToastAndBanner(c, G, view) {
   }
 }
 
+/* Fishing cast: stop the marker in the green with E to land the fish. */
+export function drawFishingBar(c, G, view) {
+  const f = G.fishing;
+  if (!f) return;
+  const w = 520, x = view.w / 2 - w / 2, y = view.h - 236;
+  panel(c, x - 18, y - 52, w + 36, 96);
+  text(c, '🎣 ' + f.spot.name + ' — press E in the green!', view.w / 2, y - 22,
+    '900 17px Georgia, serif', '#bff1ff', 'center');
+  c.fillStyle = 'rgba(8,10,18,0.88)'; roundRect(c, x, y, w, 26, 13); c.fill();
+  c.strokeStyle = 'rgba(155,231,255,0.8)'; c.lineWidth = 2;
+  roundRect(c, x, y, w, 26, 13); c.stroke();
+  const zx = x + f.zone * w, zw = f.zoneW * w;
+  c.fillStyle = '#7fc96b'; roundRect(c, zx, y + 3, zw, 20, 9); c.fill();
+  c.fillStyle = '#ffd76a';
+  roundRect(c, zx + zw * 0.36, y + 3, zw * 0.28, 20, 8); c.fill();
+  const mx = x + f.marker * w;
+  c.fillStyle = '#ffffff';
+  c.beginPath(); c.moveTo(mx - 8, y - 8); c.lineTo(mx + 8, y - 8); c.lineTo(mx, y + 4);
+  c.closePath(); c.fill();
+  c.fillRect(mx - 2, y, 4, 26);
+  text(c, 'gold centre = Golden Koi', view.w / 2, y + 44, 'italic 13px Georgia, serif', '#cdbf9f', 'center');
+}
+
 export function drawRelicPanel(c, G, view) {
   const w = 860, h = 560, x = view.w / 2 - w / 2, y = view.h / 2 - h / 2;
   c.fillStyle = 'rgba(6,8,16,0.55)'; c.fillRect(0, 0, view.w, view.h);
@@ -269,11 +311,12 @@ export function drawTitle(c, G, view, t) {
   text(c, 'A U R E L I O N   W I L D S', view.w / 2, 238, '900 76px Georgia, serif', '#fff3d8', 'center');
   c.strokeStyle = GOLD; c.lineWidth = 2.4;
   c.beginPath(); c.moveTo(view.w / 2 - 330, 262); c.lineTo(view.w / 2 + 330, 262); c.stroke();
-  text(c, '9 regions · 6 wyrm bosses · 24 relics · 18 quests · 1 sky-drake', view.w / 2, 298,
+  text(c, '9 regions · 6 wyrms · 12 camps · 6 caravans · 24 relics · 1 sky-drake', view.w / 2, 298,
     'italic 700 23px Georgia, serif', GOLD, 'center');
   const lines = [
     'The six beacons have gone dark, and wyrms nest in their light.',
     'You are the last Warden. Cross the Wilds on foot or on Aurelia\'s wings,',
+    'clear the bandit camps, trade with the caravans, fish the lakes,',
     'recover the relics, follow the gold route, and relight every beacon.',
   ];
   lines.forEach((l, i) => text(c, l, view.w / 2, 344 + i * 27, '17.5px Georgia, serif', INK, 'center'));
@@ -282,9 +325,9 @@ export function drawTitle(c, G, view, t) {
   panel(c, view.w / 2 - 190, 452, 380, 56);
   text(c, 'CLICK OR PRESS ENTER TO BEGIN', view.w / 2, 488, '900 19px Georgia, serif', GOLD, 'center');
   c.globalAlpha = 1;
-  text(c, 'WASD move · Shift sprint · Q dash · F fireball · V sky-drake · E talk · M atlas · TAB relics',
+  text(c, 'WASD move · Shift sprint · Q dash · F fireball · V sky-drake · E talk / trade / fish · M atlas · TAB relics',
     view.w / 2, 552, '700 15px Georgia, serif', '#e8dcc0', 'center');
-  text(c, 'Progress saves automatically · day, night and weather turn as you travel',
+  text(c, 'Progress saves automatically · caravans travel the roads · aurora over Frostmere at night',
     view.w / 2, 580, 'italic 14px Georgia, serif', '#b8ab8d', 'center');
 }
 
@@ -300,7 +343,7 @@ export function drawVictory(c, G, view) {
   text(c, 'EVERY BEACON BURNS', view.w / 2, view.h / 2 - 70, '900 58px Georgia, serif', '#fff3c4', 'center');
   text(c, 'Umbraxis is dust, the night is broken, and the Wilds are free.',
     view.w / 2, view.h / 2 - 24, '18px Georgia, serif', INK, 'center');
-  text(c, 'Relics ' + G.relics.filter(r => r.taken).length + '/24 · Shards ' + G.player.shards + '/180 · Level ' + G.player.level,
+  text(c, 'Relics ' + G.relics.filter(r => r.taken).length + '/24 · Camps ' + G.camps.filter(cp => cp.cleared).length + '/12 · Shards ' + G.player.shards + '/180 · Level ' + G.player.level,
     view.w / 2, view.h / 2 + 16, '700 17px Georgia, serif', GOLD, 'center');
   text(c, 'Keep exploring — the road is yours. (ENTER to continue)',
     view.w / 2, view.h / 2 + 52, '15px Georgia, serif', '#cdbf9f', 'center');
