@@ -1,71 +1,611 @@
-// Emberfall Atlas — entry: input, game loop, HUD/quest log, interactions, screenshot staging.
-import { NPCS, biomeAt, SHARDS } from './world.js';
-import { QUESTS, questReady, questHint } from './quests.js';
-import { newPlayer, updatePlayer, updateWolves, lanternStrike } from './player.js';
-import { drawWorld, drawMinimap, drawAtlas, drawWin } from './render.js';
-const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
-const $=id=>document.getElementById(id);
-const s=newPlayer(); let qi=0, started=false, paused=false, mapOpen=false, dayT=.32, t=0, toastUntil=0;
-const keys=new Set();
-function toast(msg){ $('toast').textContent=msg; $('toast').style.display='block'; toastUntil=t+2.6; }
-function currentQuest(){ return QUESTS[qi]||null; }
-function interact(){
-  const q=currentQuest();
-  for(const n of NPCS) if(Math.hypot(s.x-n.x,s.y-n.y)<110) toast(`${n.name}: “${n.line}”`);
-  if(q && questReady(q,s)){
-    qi++; s.hp=Math.min(s.maxHp,s.hp+18);
-    if(qi>=QUESTS.length){ s.won=true; toast('Sky Beacon relit — the Crossing is complete!'); }
-    else toast(`Quest complete: ${q.title} · ${q.reward}`);
-  } else if(q) toast(questHint(q,s));
+/* Aurelion Wilds — main loop: input, combat, quest chain, day/night,
+   weather, save game, and the render order that frames every scene. */
+import { WORLD, LANDMARKS, QUESTS, RELIC_EFFECTS, REGION_TAGLINES, regionAt } from './data.js';
+import { makePlayer, makeWorldState, stepFoe, stepBoss, spawnParticles, addFloater } from './actors.js';
+import {
+  ROADS, drawTerrain, drawProps, drawLandmark, drawWarden, drawPlayer,
+  drawFoe, drawBoss, drawPickups, drawRoute, drawParticles, drawWeather,
+} from './render-world.js';
+import {
+  drawQuestTracker, drawCompass, drawMinimap, drawVitals, drawHotbar,
+  drawCounters, drawBossBar, drawToastAndBanner, drawRelicPanel,
+  drawTitle, drawDeath, drawVictory,
+} from './hud.js';
+import { drawAtlas, mapToWorld, MAP_RECT } from './map.js';
+import { sfx, ensureAudio, startAmbience } from './audio.js';
+
+const canvas = document.getElementById('game');
+const c = canvas.getContext('2d');
+const view = { w: 1280, h: 800 };
+const params = new URLSearchParams(location.search);
+const scene = params.get('scene');
+
+const G = {
+  ...makeWorldState(),
+  player: makePlayer(),
+  roads: ROADS,
+  cam: { x: 0, y: 0 }, shake: 0, time: 0, dayT: 0.32, zoom: 0.86,
+  questIdx: 0, questBase: 0, kills: 0, started: false, paused: false,
+  showMap: false, showRelics: false, dialogue: null,
+  toastText: '', toastT: 0, bannerTitle: '', bannerSub: '', bannerT: 0,
+  region: null, regionId: '', activeBoss: null, victory: false, victoryShown: false,
+};
+G.questTarget = QUESTS[0];
+
+G.toast = (msg) => { G.toastText = msg; G.toastT = 3.6; };
+G.banner = (title, sub) => { G.bannerTitle = title; G.bannerSub = sub; G.bannerT = 3.4; };
+G.sfxRoar = () => sfx.roar();
+G.relicEffectText = (r) => RELIC_EFFECTS[r.effect];
+G.beaconLit = (L) => {
+  const order = ['heartland', 'frostmere', 'verdant', 'cinder', 'reedmere', 'obsidian'];
+  const idx = order.indexOf(L.region);
+  return idx >= 0 && !G.bosses[idx].alive;
+};
+G.questProgress = () => {
+  const q = QUESTS[G.questIdx];
+  if (!q || !q.need) return '';
+  const have = q.kind === 'shards' ? G.player.shards
+    : q.kind === 'relics' ? G.relics.filter(r => r.taken).length
+    : G.kills - G.questBase;
+  return '(' + Math.min(have, q.need) + '/' + q.need + ')';
+};
+G.hurtPlayer = (dmg, fromX, fromY) => {
+  const p = G.player;
+  if (p.dead || p.hurtT > 0.25) return;
+  p.hp -= dmg; p.hurtT = 0.55; G.shake = Math.max(G.shake, 7);
+  sfx.hurt();
+  spawnParticles(G, p.x, p.y - 40, 14, '#ff7a6b', 170, 0.6, 4, 160);
+  addFloater(G, p.x, p.y - 96, '-' + dmg, '#ff9a8a');
+  const a = Math.atan2(p.y - fromY, p.x - fromX);
+  p.x += Math.cos(a) * 26; p.y += Math.sin(a) * 26;
+  if (p.hp <= 0) { p.hp = 0; p.dead = true; }
+};
+G.onBossWake = (b) => {
+  sfx.roar();
+  G.banner(b.name.toUpperCase(), b.title + ' — dodge the red telegraphs!');
+  G.activeBoss = b;
+};
+
+const keys = new Set();
+let mouse = { x: view.w / 2, y: view.h / 2, down: false };
+
+function gainXp(n) {
+  const p = G.player;
+  p.xp += n;
+  while (p.xp >= p.xpNext) {
+    p.xp -= p.xpNext; p.level++; p.xpNext = Math.round(p.xpNext * 1.45);
+    p.maxHp += 18; p.hp = p.maxHp; p.dmgMul += 0.08;
+    G.toast('Level ' + p.level + '! Health restored, sword sharpened.');
+    sfx.levelup();
+    spawnParticles(G, p.x, p.y - 50, 50, '#ffd76a', 220, 1.1, 4.5, -60);
+    addFloater(G, p.x, p.y - 120, 'LEVEL ' + p.level, '#ffd76a', true);
+  }
 }
-addEventListener('keydown',e=>{ const k=e.key.toLowerCase(); keys.add(k);
-  if([' ','arrowup','arrowdown'].includes(k)) e.preventDefault();
-  if(!started) return;
-  if(k==='v'){ s.mounted=!s.mounted; toast(s.mounted?'Wind-skiff mounted — ride fast, V to dismount':'Dismounted on foot'); }
-  if(k==='e') interact();
-  if(k===' ') lanternStrike(s,toast);
-  if(k==='m') mapOpen=!mapOpen;
-  if(k==='p') paused=!paused;
-  if(k==='r'&&s.won) s.won=false;
+
+function applyRelic(r) {
+  const p = G.player;
+  switch (r.effect) {
+    case 0: p.speedMul += 0.12; break;
+    case 1: p.dmgMul += 0.15; break;
+    case 2: p.maxHp += 25; p.hp += 25; break;
+    case 3: p.drakeMul += 0.2; break;
+    case 4: p.relicLens = true; break;
+    case 5: p.dashMul *= 0.8; break;
+    case 6: p.fireMul = (p.fireMul || 1) + 0.5; break;
+    case 7: p.potions += 1; break;
+  }
+}
+
+function completeQuest() {
+  const q = QUESTS[G.questIdx];
+  if (!q) return;
+  sfx.quest();
+  gainXp(60 + G.questIdx * 14);
+  G.player.potions = Math.min(6, G.player.potions + 1);
+  G.toast('Quest complete: ' + q.name + '  (+XP, +1 potion)');
+  addFloater(G, G.player.x, G.player.y - 130, 'QUEST COMPLETE', '#a8e063', true);
+  G.questIdx++;
+  G.questBase = G.kills;
+  const next = QUESTS[G.questIdx];
+  G.questTarget = next ? { x: next.x, y: next.y } : null;
+  if (next) setTimeout(() => G.banner(next.name.toUpperCase(), next.text), 900);
+  saveGame();
+}
+
+function checkQuest() {
+  const q = QUESTS[G.questIdx];
+  if (!q) return;
+  const p = G.player;
+  const near = Math.hypot(p.x - q.x, p.y - q.y) < 150;
+  if (q.kind === 'talk' && near && G.dialogue) completeQuest();
+  else if (q.kind === 'reach' && near) completeQuest();
+  else if (q.kind === 'drake' && near && p.mounted) completeQuest();
+  else if (q.kind === 'shards' && p.shards >= q.need) completeQuest();
+  else if (q.kind === 'relics' && G.relics.filter(r => r.taken).length >= q.need) completeQuest();
+  else if (q.kind === 'slay' && G.kills - G.questBase >= q.need) completeQuest();
+  else if (q.kind === 'boss' && !G.bosses[q.boss].alive) completeQuest();
+}
+
+function damageFoe(f, dmg, dir) {
+  f.hp -= dmg; f.flash = 1;
+  f.x += Math.cos(dir) * 22; f.y += Math.sin(dir) * 22;
+  spawnParticles(G, f.x, f.y - 30, 10, f.accent, 190, 0.55, 4, 200);
+  addFloater(G, f.x, f.y - 78, String(Math.round(dmg)), '#ffe9a3');
+  sfx.hit();
+  if (f.hp <= 0 && f.alive) {
+    f.alive = false; G.kills++;
+    gainXp(26);
+    spawnParticles(G, f.x, f.y - 26, 34, f.color, 240, 0.9, 5, 220);
+    spawnParticles(G, f.x, f.y - 26, 16, '#ffd76a', 160, 1, 4, -40);
+    addFloater(G, f.x, f.y - 96, f.label + ' slain', '#a8e063');
+    if (Math.random() < 0.4) G.shards.push({ x: f.x, y: f.y, taken: false, bob: Math.random() * 6 });
+    setTimeout(() => { f.alive = true; f.hp = f.maxHp; f.x = f.homeX; f.y = f.homeY; }, 45000);
+  }
+}
+
+function damageBoss(b, dmg, dir) {
+  if (!b.alive) return;
+  if (b.state === 'sleep') { b.state = 'fight'; G.onBossWake(b); }
+  b.hp -= dmg; b.flash = 1; G.activeBoss = b;
+  spawnParticles(G, b.x + Math.cos(dir) * 60, b.y - 110, 12, b.color, 220, 0.6, 5, 180);
+  addFloater(G, b.x, b.y - 250, String(Math.round(dmg)), '#ffd76a');
+  sfx.hit();
+  if (b.hp <= 0) {
+    b.alive = false; b.telegraph = null;
+    if (G.activeBoss === b) G.activeBoss = null;
+    sfx.beacon();
+    G.banner('BEACON RELIT', b.name + ' has fallen — light returns to ' + regionAt(b.x, b.y).name);
+    spawnParticles(G, b.x, b.y - 120, 130, b.color, 380, 1.6, 6, 140);
+    spawnParticles(G, b.x, b.y - 120, 80, '#ffe9a3', 260, 1.8, 5, -80);
+    gainXp(320);
+    G.player.potions = Math.min(6, G.player.potions + 2);
+    if (G.bosses.every(x => !x.alive)) { G.victory = true; }
+    saveGame();
+  }
+}
+
+function swordSwing() {
+  const p = G.player;
+  if (p.swordCd > 0 || p.mounted || p.dead) return;
+  p.swordCd = 0.34; p.swingT = 0.22;
+  p.swingDir = Math.atan2(mouse.y / G.zoom + G.cam.y - p.y, mouse.x / G.zoom + G.cam.x - p.x);
+  p.face = p.swingDir;
+  sfx.swing();
+  const dmg = 34 * p.dmgMul * (0.9 + Math.random() * 0.25);
+  for (const f of G.foes) {
+    if (!f.alive) continue;
+    const d = Math.hypot(f.x - p.x, f.y - p.y);
+    let da = Math.atan2(f.y - p.y, f.x - p.x) - p.swingDir;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    if (d < 118 && Math.abs(da) < 1.25) damageFoe(f, dmg, p.swingDir);
+  }
+  for (const b of G.bosses) {
+    if (b.alive && Math.hypot(b.x - p.x, b.y - p.y) < 235) damageBoss(b, dmg, p.swingDir);
+  }
+}
+
+function castFireball() {
+  const p = G.player;
+  if (p.fireCd > 0 || p.dead) return;
+  p.fireCd = 0.9;
+  const dir = Math.atan2(mouse.y / G.zoom + G.cam.y - p.y, mouse.x / G.zoom + G.cam.x - p.x);
+  p.face = dir;
+  sfx.fireball();
+  G.projectiles.push({
+    x: p.x + Math.cos(dir) * 30, y: p.y - 46 + Math.sin(dir) * 20,
+    vx: Math.cos(dir) * 560, vy: Math.sin(dir) * 560,
+    life: 1.15 * (p.fireMul || 1), dmg: 42 * p.dmgMul, color: '#ff9a3c', hostile: false, r: 12,
+  });
+}
+
+function tryInteract() {
+  const p = G.player;
+  if (G.dialogue) { G.dialogue = null; return; }
+  let best = null, bd = 130;
+  for (const w of G.wardens) {
+    const d = Math.hypot(w.x - p.x, w.y - p.y);
+    if (d < bd) { bd = d; best = w; }
+  }
+  if (best) {
+    const q = QUESTS[G.questIdx];
+    const lines = {
+      'Elder Maera': 'Six beacons, six wyrms, one Warden. Follow the gold route, child — and mind the red rings.',
+      'Smith Bram': 'Your blade sings true. Briarwolves hate a steady hand and a quicker dash (Q).',
+      'Scout Lina': 'Vharok nests by the First Beacon, north-east. Aurelia your drake answers to V — fly when the road runs long.',
+      'Frostkeeper Ivo': 'Sylthara froze our bell mid-ring. Thaw her with fireballs (F), Warden.',
+      'Druid Senn': 'The Eldertree remembers every relic. TAB shows what you carry; the map (M) shows the way.',
+      'Forgewife Asha': 'Bring me dawn shards and I will keep your potions full. Ignivar waits in the ash.',
+      'Ferryman Cole': 'Nerezza sings under Reedmere. Do not answer. Strike when her telegraph fades.',
+      'Oasis Keeper Zaf': 'Nine palms, one oasis, zero mercy in the Sunscar. Rest here, then ride.',
+      'Witchlight Nona': 'Murkfen wraiths fear lantern-light. Yours burns bright enough, dear.',
+      'Bard Tilly': 'I am writing your ballad already — six verses, one per wyrm. Make the last one loud!',
+      'Gatewatch Orun': 'Umbraxis beyond the gate is the Last Dark itself. Full potions, Warden. Full heart.',
+      'Herbalist Pip': 'Relics hide off the road — glints of blue light. Each one bends the road for you.',
+    };
+    G.dialogue = { name: best.name, line: lines[best.name] || 'Safe roads, Warden.' };
+    if (q && q.giver === best.name) G.dialogue.line += '  Quest: ' + q.text;
+    p.hp = Math.min(p.maxHp, p.hp + 12);
+    sfx.quest();
+    checkQuest();
+    return;
+  }
+  for (const L of LANDMARKS) {
+    if (Math.hypot(L.x - p.x, L.y - p.y) < 170) {
+      G.toast(L.name + ' — ' + regionAt(L.x, L.y).name);
+      if (L.kind === 'shrine' || (L.kind === 'beacon' && G.beaconLit(L))) {
+        p.hp = p.maxHp; p.potions = Math.min(6, p.potions + 1);
+        G.toast(L.name + ': rested. Health restored, +1 potion. Click it on the map (M) to fast-travel here.');
+        sfx.beacon();
+      }
+      return;
+    }
+  }
+}
+
+function saveGame() {
+  if (scene) return;
+  try {
+    const p = G.player;
+    localStorage.setItem('aurelion-wilds-save', JSON.stringify({
+      x: p.x, y: p.y, hp: p.hp, maxHp: p.maxHp, level: p.level, xp: p.xp, xpNext: p.xpNext,
+      shards: p.shards, potions: p.potions, questIdx: G.questIdx, kills: G.kills,
+      relics: G.relics.map(r => r.taken), bosses: G.bosses.map(b => b.alive),
+      dmgMul: p.dmgMul, speedMul: p.speedMul, drakeMul: p.drakeMul, dayT: G.dayT,
+    }));
+  } catch (e) { /* private mode: play on without saving */ }
+}
+function loadGame() {
+  if (scene) return;
+  try {
+    const raw = localStorage.getItem('aurelion-wilds-save');
+    if (!raw) return;
+    const s = JSON.parse(raw), p = G.player;
+    Object.assign(p, {
+      x: s.x, y: s.y, hp: s.hp, maxHp: s.maxHp, level: s.level, xp: s.xp,
+      xpNext: s.xpNext, shards: s.shards, potions: s.potions,
+      dmgMul: s.dmgMul || 1, speedMul: s.speedMul || 1, drakeMul: s.drakeMul || 1,
+    });
+    G.questIdx = s.questIdx || 0; G.kills = s.kills || 0; G.dayT = s.dayT ?? 0.32;
+    s.relics?.forEach((taken, i) => { if (taken && G.relics[i]) { G.relics[i].taken = true; applyRelic(G.relics[i]); } });
+    s.bosses?.forEach((alive, i) => { if (!alive && G.bosses[i]) G.bosses[i].alive = false; });
+    G.shards.slice(0, Math.min(s.shards || 0, 60)).forEach(sh => { sh.taken = true; });
+    const q = QUESTS[G.questIdx];
+    G.questTarget = q ? { x: q.x, y: q.y } : null;
+    G.questBase = G.kills;
+  } catch (e) { /* corrupted save: fresh start */ }
+}
+
+function update(dt) {
+  G.time += dt;
+  G.toastT = Math.max(0, G.toastT - dt);
+  G.bannerT = Math.max(0, G.bannerT - dt);
+  G.shake = Math.max(0, G.shake - dt * 26);
+  if (!G.started || G.paused || G.showMap || G.showRelics) return;
+  const p = G.player;
+  G.dayT = (G.dayT + dt / 420) % 1;
+
+  let mx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+  let my = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+  const ml = Math.hypot(mx, my);
+  p.moving = ml > 0 && !p.dead;
+  const sprint = (keys.has('shift')) && p.stamina > 1 && !p.mounted;
+  if (sprint && p.moving) p.stamina = Math.max(0, p.stamina - dt * 30);
+  else p.stamina = Math.min(100, p.stamina + dt * 17);
+  const speed = p.mounted ? 560 * p.drakeMul : (sprint ? 330 : 238) * p.speedMul;
+  if (p.moving) {
+    mx /= ml; my /= ml;
+    p.face = Math.atan2(my, mx);
+    p.walk += dt * (p.mounted ? 0.4 : 1);
+    p.x = Math.max(60, Math.min(WORLD.w - 60, p.x + mx * speed * dt));
+    p.y = Math.max(60, Math.min(WORLD.h - 60, p.y + my * speed * dt));
+    if (p.mounted && Math.random() < 0.5) {
+      spawnParticles(G, p.x - mx * 70, p.y - 90, 1, 'rgba(255,255,255,0.8)', 26, 0.7, 4, 0);
+    }
+  }
+  p.swordCd = Math.max(0, p.swordCd - dt);
+  p.dashCd = Math.max(0, p.dashCd - dt);
+  p.fireCd = Math.max(0, p.fireCd - dt);
+  p.hurtT = Math.max(0, p.hurtT - dt);
+  p.swingT = Math.max(0, p.swingT - dt);
+  if (mouse.down) swordSwing();
+
+  const region = regionAt(p.x, p.y);
+  G.region = region;
+  if (region.id !== G.regionId) {
+    const first = G.regionId === '';
+    G.regionId = region.id;
+    if (!first) G.banner(region.name.toUpperCase(), REGION_TAGLINES[region.id] || region.name);
+  }
+
+  for (const f of G.foes) stepFoe(G, f, dt);
+  G.activeBoss = null;
+  for (const b of G.bosses) {
+    stepBoss(G, b, dt);
+    if (b.alive && b.state === 'fight' && Math.hypot(b.x - p.x, b.y - p.y) < 980) G.activeBoss = b;
+  }
+  for (const pr of G.projectiles) {
+    pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
+    spawnParticles(G, pr.x, pr.y, 1, pr.color, 30, 0.4, 4, 0);
+    if (pr.hostile) {
+      if (!p.mounted && Math.hypot(pr.x - p.x, pr.y - (p.y - 40)) < 40) {
+        G.hurtPlayer(pr.dmg, pr.x - pr.vx * 0.1, pr.y - pr.vy * 0.1);
+        pr.life = 0;
+      }
+    } else {
+      for (const f of G.foes) {
+        if (f.alive && Math.hypot(pr.x - f.x, pr.y - (f.y - 26)) < 46) {
+          damageFoe(f, pr.dmg, Math.atan2(pr.vy, pr.vx)); pr.life = 0; break;
+        }
+      }
+      if (pr.life > 0) for (const b of G.bosses) {
+        if (b.alive && Math.hypot(pr.x - b.x, pr.y - (b.y - 110)) < 130) {
+          damageBoss(b, pr.dmg, Math.atan2(pr.vy, pr.vx)); pr.life = 0; break;
+        }
+      }
+    }
+  }
+  G.projectiles = G.projectiles.filter(pr => pr.life > 0);
+
+  for (const s of G.shards) {
+    if (s.taken) continue;
+    const d = Math.hypot(s.x - p.x, s.y - p.y);
+    if (d < p.magnet && d > 34) { s.x += (p.x - s.x) * dt * 5; s.y += (p.y - s.y) * dt * 5; }
+    if (d < 40) {
+      s.taken = true; p.shards++;
+      sfx.shard(); gainXp(4);
+      spawnParticles(G, s.x, s.y, 8, '#ffe9a3', 110, 0.6, 3.5, -50);
+      addFloater(G, p.x, p.y - 92, '+1 dawn shard', '#ffe9a3');
+    }
+  }
+  for (const r of G.relics) {
+    if (!r.taken && Math.hypot(r.x - p.x, r.y - p.y) < 62) {
+      r.taken = true; applyRelic(r); sfx.relic();
+      G.banner('RELIC RECOVERED', r.name + ' — ' + RELIC_EFFECTS[r.effect]);
+      spawnParticles(G, r.x, r.y - 60, 56, '#9be7ff', 240, 1.2, 4.5, -70);
+      gainXp(45);
+      saveGame();
+    }
+  }
+  for (const pt of G.particles) {
+    pt.life -= dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+    pt.vy += (pt.grav || 0) * dt; pt.vx *= 0.985; pt.vy *= 0.985;
+  }
+  G.particles = G.particles.filter(pt => pt.life > 0);
+  for (const f of G.floaters) f.t += dt;
+  G.floaters = G.floaters.filter(f => f.t < 1.5);
+  checkQuest();
+}
+
+function dayTint() {
+  const sun = Math.sin(G.dayT * Math.PI * 2);
+  if (sun > 0.35) return null;
+  if (sun > -0.1) return 'rgba(255,140,60,' + (0.16 * (0.35 - sun) / 0.45) + ')';
+  return 'rgba(10,14,44,' + Math.min(0.42, 0.16 + (-sun) * 0.3) + ')';
+}
+
+function render() {
+  const p = G.player;
+  const wv = { w: view.w / G.zoom, h: view.h / G.zoom };
+  const lookX = Math.cos(p.face) * (p.mounted ? 90 : 46);
+  const lookY = Math.sin(p.face) * (p.mounted ? 60 : 30);
+  G.cam.x = Math.max(0, Math.min(WORLD.w - wv.w, p.x - wv.w / 2 + lookX));
+  G.cam.y = Math.max(0, Math.min(WORLD.h - wv.h, p.y - wv.h / 2 + lookY));
+  const shX = G.shake ? (Math.random() - 0.5) * G.shake : 0;
+  const shY = G.shake ? (Math.random() - 0.5) * G.shake : 0;
+  const cam = { x: G.cam.x + shX, y: G.cam.y + shY };
+  const t = G.time;
+
+  c.save();
+  c.scale(G.zoom, G.zoom);
+  drawTerrain(c, cam, wv, t);
+  drawRoute(c, G, cam, t);
+  drawPickups(c, G, cam, t);
+
+  const drawables = [];
+  for (const L of LANDMARKS) drawables.push({ y: L.y, fn: () => drawLandmark(c, L, cam, t, G.beaconLit(L)) });
+  for (const w of G.wardens) drawables.push({ y: w.y, fn: () => drawWarden(c, w, cam, t) });
+  for (const f of G.foes) if (f.alive) drawables.push({ y: f.y, fn: () => drawFoe(c, f, cam, t) });
+  for (const b of G.bosses) if (b.alive) drawables.push({ y: b.y, fn: () => drawBoss(c, b, cam, t) });
+  drawables.push({ y: p.y + (p.mounted ? 400 : 0), fn: () => drawPlayer(c, p, cam, t) });
+  drawables.sort((a, b) => a.y - b.y);
+  drawProps(c, cam, wv, t);
+  for (const d of drawables) d.fn();
+  drawParticles(c, G, cam);
+  c.restore();
+
+  const tint = dayTint();
+  if (tint) { c.fillStyle = tint; c.fillRect(0, 0, view.w, view.h); }
+  if (G.region) drawWeather(c, view, G.region.weather, t, G.region.x);
+  const vg = c.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.42, view.w / 2, view.h / 2, view.h * 0.95);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(6,6,16,0.34)');
+  c.fillStyle = vg; c.fillRect(0, 0, view.w, view.h);
+
+  if (!G.started) { drawTitle(c, G, view, t); return; }
+  if (G.showMap) { drawAtlas(c, G, view, t); return; }
+  drawQuestTracker(c, G);
+  drawCompass(c, G, view);
+  drawMinimap(c, G, view, t);
+  drawVitals(c, G, view);
+  drawHotbar(c, G, view);
+  drawCounters(c, G, view);
+  drawBossBar(c, G, view);
+  drawToastAndBanner(c, G, view);
+  if (G.showRelics) drawRelicPanel(c, G, view);
+  if (G.paused) {
+    c.fillStyle = 'rgba(8,8,18,0.6)'; c.fillRect(0, 0, view.w, view.h);
+    c.font = '900 44px Georgia, serif'; c.fillStyle = '#fff3d8'; c.textAlign = 'center';
+    c.fillText('PAUSED', view.w / 2, view.h / 2);
+    c.font = '16px Georgia, serif'; c.fillStyle = '#cdbf9f';
+    c.fillText('P to resume · WASD move · V drake · M atlas · TAB relics', view.w / 2, view.h / 2 + 38);
+  }
+  if (p.dead) drawDeath(c, view);
+  else if (G.victory && !G.victoryShown) drawVictory(c, G, view);
+}
+
+function startGame() {
+  if (G.started) return;
+  G.started = true;
+  ensureAudio(); startAmbience();
+  G.banner('AURELION HEARTLAND', 'Quest 1: speak with Elder Maera — follow the gold route');
+  G.toast('WASD move · click sword · V calls your sky-drake · M opens the atlas');
+}
+
+function stageScene(name) {
+  const p = G.player;
+  G.started = true;
+  const clearFoes = (radius) => {
+    for (const f of G.foes) {
+      const d = Math.hypot(f.x - p.x, f.y - p.y);
+      if (d < radius) { f.x += (f.x - p.x || 120) * 1.6; f.y += (f.y - p.y || 80) * 1.6; f.homeX = f.x; f.homeY = f.y; }
+    }
+  };
+  if (name === 'cover') {
+    p.x = 3060; p.y = 2330; p.face = -0.42; p.mounted = false; p.level = 4;
+    p.shards = 23; p.hp = 168; p.maxHp = 196; p.swingT = 0.13; p.swingDir = -0.42;
+    G.questIdx = 3; G.questTarget = { x: QUESTS[3].x, y: QUESTS[3].y };
+    G.dayT = 0.44; G.region = regionAt(p.x, p.y); G.regionId = 'heartland';
+    G.zoom = 0.78;
+    const b = G.bosses[0];
+    b.x = 3480; b.y = 2140; b.state = 'fight'; b.hp = b.maxHp * 0.72;
+    b.telegraph = { kind: 'slam', x: p.x + 215, y: p.y - 95, r: 138, t: 0.6, max: 1.05 };
+    G.activeBoss = b;
+    G.relics[0].taken = true; G.relics[1].taken = true;
+    G.banner('AURELION HEARTLAND', 'Slay Vharok and relight the Beacon of First Light');
+    G.toast('Dodge the red telegraph — strike when the wyrm lands!');
+    spawnParticles(G, 3280, 2180, 40, '#ffb35c', 200, 1.4, 5, 60);
+    G.projectiles.push({ x: 3220, y: 2240, vx: 300, vy: -140, life: 1, dmg: 0, color: '#ff9a3c', hostile: false, r: 13 });
+    clearFoes(300);
+  } else if (name === 'map') {
+    p.x = 3160; p.y = 2240; p.face = -0.6; p.shards = 41; p.level = 6;
+    G.questIdx = 7; G.questTarget = { x: QUESTS[7].x, y: QUESTS[7].y };
+    G.dayT = 0.3; G.region = regionAt(p.x, p.y); G.regionId = 'heartland';
+    G.bosses[0].alive = false;
+    G.relics.slice(0, 7).forEach(r => { r.taken = true; });
+    G.showMap = true;
+  } else if (name === 'boss') {
+    G.zoom = 0.8;
+    p.x = 5060; p.y = 1090; p.face = -0.5; p.level = 9; p.shards = 88;
+    p.hp = 212; p.maxHp = 260; p.swingT = 0.12; p.swingDir = -0.5;
+    G.questIdx = 11; G.questTarget = { x: QUESTS[11].x, y: QUESTS[11].y };
+    G.dayT = 0.56; G.region = regionAt(p.x, p.y); G.regionId = 'cinder';
+    const b = G.bosses[3];
+    b.x = 5440; b.y = 840; b.state = 'fight'; b.hp = b.maxHp * 0.38; b.enraged = true;
+    b.telegraph = { kind: 'ring', x: b.x, y: b.y, r: 270, t: 0.5, max: 0.75 };
+    G.activeBoss = b;
+    G.bosses[0].alive = false; G.bosses[1].alive = false; G.bosses[2].alive = false;
+    G.relics.slice(0, 11).forEach(r => { r.taken = true; });
+    G.banner('CINDER WASTES', 'Ignivar, Ash Wyrm — ENRAGED');
+    spawnParticles(G, 5400, 830, 60, '#ff7a3c', 260, 1.5, 5.5, 120);
+    G.projectiles.push({ x: 5340, y: 860, vx: 380, vy: -180, life: 1, dmg: 0, color: '#ff9a3c', hostile: false, r: 13 });
+    G.projectiles.push({ x: 5460, y: 790, vx: -320, vy: 150, life: 1, dmg: 0, color: '#ff7a3c', hostile: true, r: 14 });
+    clearFoes(320);
+  } else if (name === 'drake') {
+    G.zoom = 0.8;
+    p.x = 2980; p.y = 4220; p.face = 0.12; p.mounted = true; p.level = 7; p.shards = 57;
+    G.questIdx = 15; G.questTarget = { x: QUESTS[15].x, y: QUESTS[15].y };
+    G.dayT = 0.47; G.region = regionAt(p.x, p.y); G.regionId = 'rosewood';
+    G.bosses[0].alive = false; G.bosses[1].alive = false;
+    G.relics.slice(0, 9).forEach(r => { r.taken = true; });
+    G.banner('ROSEWOOD VALE', 'Riding Aurelia over the Festival Green — V to land');
+    G.toast('Fast-travel: click a lit beacon or shrine on the atlas (M)');
+  }
+  G.time = 2.2;
+}
+
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (['tab', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+  ensureAudio();
+  if (!G.started && (k === 'enter' || k === ' ')) { startGame(); return; }
+  if (G.player.dead && k === 'enter') {
+    const p = G.player;
+    p.dead = false; p.hp = p.maxHp; p.x = 2900; p.y = 2500; p.mounted = false;
+    G.toast('You rise at Warden Village. The gold route still waits.');
+    return;
+  }
+  if (G.victory && !G.victoryShown && k === 'enter') { G.victoryShown = true; return; }
+  keys.add(k);
+  if (k === 'shift') keys.add('shift');
+  const p = G.player;
+  if (k === 'm') { G.showMap = !G.showMap; G.showRelics = false; }
+  else if (k === 'tab') { G.showRelics = !G.showRelics; G.showMap = false; }
+  else if (k === 'p' || k === 'escape') { G.paused = !G.paused; G.showMap = false; G.showRelics = false; }
+  else if (k === 'v' && !p.dead) {
+    p.mounted = !p.mounted;
+    sfx.mount();
+    G.toast(p.mounted ? 'Aurelia spreads her wings — WASD to fly, V to land' : 'You land softly. Sword ready.');
+    spawnParticles(G, p.x, p.y - 60, 26, '#ffb7d5', 190, 0.9, 4.5, -40);
+    checkQuest();
+  } else if (k === 'q' && p.dashCd <= 0 && !p.mounted && !p.dead) {
+    p.dashCd = 1.6 * p.dashMul;
+    sfx.dash();
+    const a = p.face;
+    for (let i = 0; i < 7; i++) spawnParticles(G, p.x - Math.cos(a) * i * 22, p.y - 36 - Math.sin(a) * i * 22, 2, '#9be7ff', 40, 0.5, 5, 0);
+    p.x = Math.max(60, Math.min(WORLD.w - 60, p.x + Math.cos(a) * 185));
+    p.y = Math.max(60, Math.min(WORLD.h - 60, p.y + Math.sin(a) * 185));
+    p.hurtT = Math.max(p.hurtT, 0.35);
+  } else if (k === 'f') castFireball();
+  else if (k === ' ') swordSwing();
+  else if (k === 'e') tryInteract();
+  else if (k === 'r' && p.potions > 0 && p.hp < p.maxHp && !p.dead) {
+    p.potions--; p.hp = Math.min(p.maxHp, p.hp + 70);
+    sfx.potion();
+    spawnParticles(G, p.x, p.y - 44, 30, '#7fc96b', 150, 0.9, 4.5, -90);
+    addFloater(G, p.x, p.y - 104, '+70 HP', '#7fc96b');
+  }
 });
-addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-cv.addEventListener('click',()=>{ if(started) lanternStrike(s,toast); });
-$('start').onclick=()=>{ started=true; $('title').style.display='none'; toast('Follow the gold route to the Elder Pine'); };
-// Screenshot staging: ?shot=cover|map|quest|night places the hero mid-journey for real renders.
-const shot=new URLSearchParams(location.search).get('shot');
-if(shot){ started=true; $('title').style.display='none';
-  if(shot==='cover'){ s.x=1750; s.y=1180; s.mounted=true; qi=3; s.shards=9; dayT=.30;
-    ['haven','elderpine','falls','stones'].forEach(id=>s.visited.add(id)); }
-  if(shot==='map'){ s.x=1900; s.y=1000; qi=4; s.shards=15; mapOpen=true; dayT=.34;
-    ['haven','elderpine','falls','stones','mill','lake'].forEach(id=>s.visited.add(id)); }
-  if(shot==='quest'){ s.x=2960; s.y=1520; qi=5; s.shards=21; dayT=.42;
-    ['haven','elderpine','falls','stones','mill','crown','shrine','dunes'].forEach(id=>s.visited.add(id)); }
-  if(shot==='night'){ s.x=2840; s.y=2060; qi=6; s.shards=33; dayT=.72; s.won=true;
-    ['haven','elderpine','falls','stones','mill','lake','crown','shrine','dunes','oasis','harbor'].forEach(id=>s.visited.add(id)); }
-  SHARDS.slice(0,s.shards).forEach(sh=>sh.taken=true);
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.key.toLowerCase());
+  if (e.key === 'Shift') keys.delete('shift');
+});
+function canvasPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * view.w / r.width, y: (e.clientY - r.top) * view.h / r.height };
 }
-function hud(){
-  const q=currentQuest(), clock=dayT<.25?'Dawn':dayT<.5?'Day':dayT<.62?'Dusk':'Night';
-  $('stats').textContent=`${biomeAt(s.x,s.y).name} · ${clock} · ${s.mounted?'Wind-skiff':'On foot'}`;
-  $('hp').style.width=`${Math.max(0,s.hp)}%`; $('st').style.width=`${s.stamina}%`;
-  $('inv').textContent=`★ Star-shards ${s.shards}/40 · Landmarks ${s.visited.size}/12 · Health ${Math.ceil(s.hp)}`;
-  $('qbody').innerHTML=q?`<p><b>${q.title}</b></p><p>${questHint(q,s)}</p><p><small>Giver: ${q.giver} · Reward: ${q.reward}</small></p>
-    <p><small>Done: ${QUESTS.slice(0,qi).map(x=>x.title.split('·')[1].trim()).join(' ✓ ')||'—'}</small></p>`
-    :'<p><b>Atlas complete!</b></p><p>Roam freely and gather every shard.</p>';
-  if(t>toastUntil) $('toast').style.display='none';
-}
-let last=performance.now();
-function frame(now){
-  const dt=Math.min(.05,(now-last)/1000); last=now;
-  if(started&&!paused&&!mapOpen){ t+=dt; dayT=(dayT+dt/240)%1;
-    updatePlayer(s,keys,dt,toast); updateWolves(s,dt,toast); }
-  else t+=dt*.3;
-  const cam={ x:Math.max(0,Math.min(3400-1280,s.x-640)), y:Math.max(0,Math.min(2500-720,s.y-360)) };
-  drawWorld(ctx,cam,s,currentQuest(),t,dayT);
-  drawMinimap(ctx,s,currentQuest());
-  if(mapOpen) drawAtlas(ctx,s,currentQuest());
-  if(s.won&&started&&!mapOpen) drawWin(ctx,s);
-  hud();
+canvas.addEventListener('mousemove', (e) => { mouse = { ...mouse, ...canvasPos(e) }; });
+canvas.addEventListener('mousedown', (e) => {
+  ensureAudio(); startAmbience();
+  const pos = canvasPos(e);
+  mouse = { ...mouse, ...pos, down: true };
+  if (!G.started) { startGame(); return; }
+  if (G.showMap) {
+    const w = mapToWorld(pos.x, pos.y);
+    let best = null, bd = 260;
+    for (const L of LANDMARKS) {
+      if (L.kind !== 'shrine' && !(L.kind === 'beacon' && G.beaconLit(L))) continue;
+      const d = Math.hypot(L.x - w.x, L.y - w.y);
+      if (d < bd) { bd = d; best = L; }
+    }
+    if (best && pos.x > MAP_RECT.x && pos.x < MAP_RECT.x + MAP_RECT.w) {
+      G.player.x = best.x + 90; G.player.y = best.y + 110;
+      G.showMap = false;
+      G.banner(regionAt(best.x, best.y).name.toUpperCase(), 'Fast-travelled to ' + best.name);
+      sfx.beacon();
+      spawnParticles(G, G.player.x, G.player.y - 50, 44, '#9be7ff', 220, 1.1, 4.5, -60);
+    }
+    return;
+  }
+  swordSwing();
+});
+window.addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  G.zoom = Math.max(0.68, Math.min(1.3, G.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
+}, { passive: false });
+setInterval(saveGame, 20000);
+
+loadGame();
+G.region = regionAt(G.player.x, G.player.y);
+G.regionId = G.region.id;
+if (scene) stageScene(scene);
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  render();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

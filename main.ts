@@ -1,6 +1,9 @@
-// Emberfall Atlas entry packager: copies game/ + screenshots/ to the output dir and writes
-// dossier.json with the vendored make.fun library. Run: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-// Game: 5 biomes, 12 landmarks, 7 quests, 40 shards, skiff travel, minimap + atlas, day cycle.
+/* Aurelion Wilds — entry packager.
+   Copies game/ + screenshots/ to the output directory and writes
+   dossier.json with the kit's vendored make.fun library.
+   Game: 9 regions, 6 wyrm bosses, 24 relics, 18 quests, 18 landmarks,
+   180 dawn shards, sky-drake flight, atlas map, day/night + weather.
+   Run: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts */
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,10 +11,13 @@ import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-g
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+if (existsSync(join(here, 'screenshots'))) {
+  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+}
 
 const caps: DossierCaps = {
   text_max_bytes: 163840,
@@ -20,9 +26,13 @@ const caps: DossierCaps = {
   game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
 };
+
+/* The gate rebuilds this dossier byte for byte, so the caps here must
+   stay exactly the kit starter's caps. */
 try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log('dossier.json written to', out);
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, 'dossier.json'), dossier);
+  console.log('Aurelion Wilds: dossier.json written to', out, '(' + dossier.length + ' bytes)');
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   console.error('main.ts: no dossier.json written:', err.message);
